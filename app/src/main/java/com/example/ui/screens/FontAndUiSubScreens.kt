@@ -1,8 +1,18 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,8 +21,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +78,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,12 +88,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.data.fonts.CachedGoogleFontInfo
 import com.example.data.fonts.DownloadableFontSpec
 import com.example.data.fonts.FontCatalog
@@ -116,7 +128,6 @@ private enum class FontSourceTab(val label: String) {
     LOCAL("本地导入")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FontSettingsSubPage(
     fontConfig: FontConfig,
@@ -501,44 +512,8 @@ internal fun FontSettingsSubPage(
                     FontSourceTab.GOOGLE -> SettingsCard(
                         icon = Icons.Rounded.Public,
                         title = "Google 在线字体（自动缓存）",
-                        subtitle = "首次联网自动缓存到本地；离线或未缓存字形自动回退至「${fontConfig.offlineFallbackFont.displayName}」"
+                        subtitle = "点击未缓存项将联网拉取并自动保存至本地；离线或未缓存字形回退至「${fontConfig.offlineFallbackFont.displayName}」"
                     ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FontCatalog.GOOGLE_FONT_PRESETS.forEach { preset ->
-                                val isCached = cachedGoogleFonts.any {
-                                    FontCatalog.googleSlug(it.familyName) == FontCatalog.googleSlug(preset.familyName)
-                                }
-                                val sel = FontSelection(
-                                    sourceType = AppFontSourceType.GOOGLE_ONLINE,
-                                    fontId = preset.familyName,
-                                    displayName = preset.displayName
-                                )
-                                val isSelected = activeSelection == sel
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        if (isCached) applyToActiveTarget(sel)
-                                        else onFetchGoogleFont(preset.familyName)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = if (isCached) "${preset.displayName} (已缓存)" else "${preset.displayName} (${preset.styleTag})",
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = RubyAccent.copy(alpha = 0.16f),
-                                        selectedLabelColor = RubyAccent
-                                    ),
-                                    modifier = Modifier.testTag("font_google_preset_${FontCatalog.googleSlug(preset.familyName)}")
-                                )
-                            }
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -547,7 +522,7 @@ internal fun FontSettingsSubPage(
                             OutlinedTextField(
                                 value = customGoogleName,
                                 onValueChange = { customGoogleName = it },
-                                label = { Text("输入 Google 字体名，如 Lora") },
+                                label = { Text("输入任意 Google 字体名，如 Lora") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -565,8 +540,21 @@ internal fun FontSettingsSubPage(
                             }
                         }
 
-                        val activeGoogleDls = downloadingFontProgress.filterKeys { it.startsWith("google_") }
-                        activeGoogleDls.forEach { (key, p) ->
+                        val cachedBySlug = remember(cachedGoogleFonts) {
+                            cachedGoogleFonts.associateBy { FontCatalog.googleSlug(it.familyName) }
+                        }
+                        val presetSlugs = remember {
+                            FontCatalog.GOOGLE_FONT_PRESETS.map { FontCatalog.googleSlug(it.familyName) }.toSet()
+                        }
+                        val extraCustomCached = remember(cachedGoogleFonts) {
+                            cachedGoogleFonts.filter { FontCatalog.googleSlug(it.familyName) !in presetSlugs }
+                        }
+
+                        // Show active downloads for any custom family name not in preset list
+                        val extraGoogleDls = downloadingFontProgress.filter { (key, _) ->
+                            key.startsWith("google_") && key.removePrefix("google_") !in presetSlugs
+                        }
+                        extraGoogleDls.forEach { (key, p) ->
                             val pct = (p.fraction * 100f).toInt().coerceIn(1, 99)
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 LinearProgressIndicator(
@@ -585,41 +573,71 @@ internal fun FontSettingsSubPage(
                             }
                         }
 
-                        if (cachedGoogleFonts.isNotEmpty()) {
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                thickness = 0.6.dp
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            thickness = 0.6.dp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "推荐与已缓存列表 · 已缓存 ${cachedGoogleFonts.size} 款",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "已缓存 ${cachedGoogleFonts.size} 款离线副本",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            if (cachedGoogleFonts.isNotEmpty()) {
                                 TextButton(onClick = { onDeleteGoogleFontCache(null) }) {
                                     Text("清空缓存", color = RubyAccent)
                                 }
                             }
-                            cachedGoogleFonts.forEach { info ->
-                                val sel = FontSelection(
-                                    sourceType = AppFontSourceType.GOOGLE_ONLINE,
-                                    fontId = info.familyName,
-                                    displayName = info.familyName
-                                )
-                                FontOptionRow(
-                                    title = info.familyName,
-                                    subtitle = "离线缓存 · ${FontCatalog.formatByteSize(info.sizeBytes)}",
-                                    badge = "Google",
-                                    badgeColor = EmeraldLossless,
-                                    selected = activeSelection == sel,
-                                    onClick = { applyToActiveTarget(sel) },
-                                    onDelete = { onDeleteGoogleFontCache(info.familyName) }
-                                )
-                            }
+                        }
+
+                        // Unified single list: curated presets + any custom cached fonts
+                        FontCatalog.GOOGLE_FONT_PRESETS.forEach { preset ->
+                            val slug = FontCatalog.googleSlug(preset.familyName)
+                            val cachedInfo = cachedBySlug[slug]
+                            val dlProgress = downloadingFontProgress["google_$slug"]
+                            val sel = FontSelection(
+                                sourceType = AppFontSourceType.GOOGLE_ONLINE,
+                                fontId = preset.familyName,
+                                displayName = preset.displayName
+                            )
+                            GoogleUnifiedFontRow(
+                                displayName = preset.displayName,
+                                styleTag = preset.styleTag,
+                                cachedInfo = cachedInfo,
+                                downloadProgress = dlProgress,
+                                selected = activeSelection == sel,
+                                goldAccent = goldAccent,
+                                onClick = {
+                                    if (cachedInfo != null) applyToActiveTarget(sel)
+                                    else if (dlProgress == null) onFetchGoogleFont(preset.familyName)
+                                },
+                                onDelete = cachedInfo?.let { info ->
+                                    { onDeleteGoogleFontCache(info.familyName) }
+                                },
+                                testTag = "font_google_preset_$slug"
+                            )
+                        }
+
+                        extraCustomCached.forEach { info ->
+                            val sel = FontSelection(
+                                sourceType = AppFontSourceType.GOOGLE_ONLINE,
+                                fontId = info.familyName,
+                                displayName = info.familyName
+                            )
+                            GoogleUnifiedFontRow(
+                                displayName = info.familyName,
+                                styleTag = "自定义",
+                                cachedInfo = info,
+                                downloadProgress = null,
+                                selected = activeSelection == sel,
+                                goldAccent = goldAccent,
+                                onClick = { applyToActiveTarget(sel) },
+                                onDelete = { onDeleteGoogleFontCache(info.familyName) }
+                            )
                         }
                     }
 
@@ -670,6 +688,131 @@ internal fun FontSettingsSubPage(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoogleUnifiedFontRow(
+    displayName: String,
+    styleTag: String,
+    cachedInfo: CachedGoogleFontInfo?,
+    downloadProgress: FontDownloadProgress?,
+    selected: Boolean,
+    goldAccent: Color,
+    onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    testTag: String? = null
+) {
+    val isCached = cachedInfo != null
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) RubyAccent.copy(alpha = 0.12f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .border(
+                width = if (selected) 1.dp else 0.6.dp,
+                color = if (selected) RubyAccent else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it },
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = when {
+                    selected -> Icons.Rounded.CheckCircle
+                    isCached -> Icons.Rounded.RadioButtonUnchecked
+                    else -> Icons.Rounded.Download
+                },
+                contentDescription = null,
+                tint = when {
+                    selected -> RubyAccent
+                    isCached -> MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> goldAccent
+                },
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    FontMiniTag(
+                        label = if (isCached) "已缓存" else styleTag,
+                        color = if (isCached) EmeraldLossless else goldAccent
+                    )
+                }
+                Text(
+                    text = if (cachedInfo != null) {
+                        "离线可用 · ${FontCatalog.formatByteSize(cachedInfo.sizeBytes)} · 点击立即应用"
+                    } else {
+                        "未缓存 · 点击联网下载并自动离线缓存"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (onDelete != null) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "删除 Google 字体缓存",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        if (downloadProgress != null) {
+            val pct = (downloadProgress.fraction * 100f).toInt().coerceIn(1, 99)
+            LinearProgressIndicator(
+                progress = { downloadProgress.fraction.coerceIn(0.03f, 0.99f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp)),
+                color = RubyAccent,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "正在缓存 · ${FontCatalog.formatByteSize(downloadProgress.downloadedBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = RubyAccent
+                )
             }
         }
     }
@@ -848,71 +991,88 @@ internal fun CoverTapActionSettingsCard(
     }
 
     if (showPreview) {
+        var isFlippedDemo by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1750L)
+                isFlippedDemo = !isFlippedDemo
+            }
+        }
+        val demoRotY by animateFloatAsState(
+            targetValue = if (isFlippedDemo) 180f else 0f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f),
+            label = "cover_tap_demo_flip"
+        )
+        val density = LocalDensity.current
+
         AlertDialog(
             onDismissRequest = { showPreview = false },
-            title = { Text("封面点击动作示意", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+            title = { Text("封面点击动作动态示意", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
-                        text = "轻触封面时会触发轻微回弹与边缘高光反馈，随后按所选动作响应：",
+                        text = "默认「翻转声学铭牌」下轻触封面将 3D 翻面展现规格、歌词来源与文件路径（点击下方卡片可手动切换）：",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .width(150.dp)
+                            .aspectRatio(1f)
+                            .graphicsLayer {
+                                rotationY = demoRotY
+                                cameraDistance = 12f * density.density
+                            }
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { isFlippedDemo = !isFlippedDemo }
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(0.7.dp, RubyAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("正面封面", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (demoRotY <= 90f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(58.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .fillMaxSize()
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF3E4A7A), Color(0xFF1F2335))
+                                            listOf(Color(0xFFDF4B6D), Color(0xFF3E4A7A), Color(0xFF1D1E2E))
                                         )
-                                    ),
-                                contentAlignment = Alignment.Center
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                                    .padding(12.dp),
+                                contentAlignment = Alignment.BottomStart
                             ) {
-                                Text("轻触一下", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                Text(
+                                    text = "正面 · 专辑封面\n（轻触翻面）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
                             }
-                        }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(0.7.dp, EmeraldLossless.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("翻转声学铭牌", style = MaterialTheme.typography.labelSmall, color = EmeraldLossless)
-                            Box(
+                        } else {
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(58.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF161826))
-                                    .padding(6.dp)
+                                    .fillMaxSize()
+                                    .graphicsLayer { rotationY = 180f }
+                                    .background(Color(0xFF13141E))
+                                    .border(1.dp, EmeraldLossless.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
+                                Text("声学铭牌", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), fontWeight = FontWeight.Bold)
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("FLAC 24-bit", style = MaterialTheme.typography.labelSmall, color = Color.White, fontSize = 9.sp)
-                                    Text("48kHz · 1609k", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.7f), fontSize = 8.sp)
-                                    Text("内嵌 KRC 逐字", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f), fontSize = 8.sp)
+                                    Text("FLAC 24-bit / 48kHz", fontSize = 10.sp, color = Color.White)
+                                    Text("54.5 MB · 4:51", fontSize = 9.sp, color = Color.White.copy(alpha = 0.72f))
+                                    Text("内嵌 KRC 逐字歌词", fontSize = 9.sp, color = EmeraldLossless)
                                 }
+                                Text("详细信息  |  歌词舞台", fontSize = 9.sp, color = Color.White.copy(alpha = 0.65f))
                             }
                         }
                     }
+                    Text(
+                        text = if (isFlippedDemo) "当前展示：背面声学铭牌" else "当前展示：正面专辑封面",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = adaptiveGoldColor()
+                    )
                 }
             },
             confirmButton = {
@@ -969,6 +1129,7 @@ internal fun UiCustomizationSettingsSubPage(
 
     val playerVisibleCount = listOf(
         uiCustomization.showNpAlbumHeader,
+        uiCustomization.effectiveShowNpTopAi,
         uiCustomization.showNpCoverGlow,
         uiCustomization.showNpLyricPreviewPill,
         uiCustomization.showNpQualityBadge,
@@ -980,14 +1141,13 @@ internal fun UiCustomizationSettingsSubPage(
         uiCustomization.showNpRepeatButton,
         uiCustomization.showNpDeckLyricsButton,
         uiCustomization.showNpDeckEqButton,
+        uiCustomization.effectiveShowNpDeckAi,
         uiCustomization.showNpDeckQueueButton
     ).count { it }
 
     val libVisibleCount = listOf(
         uiCustomization.showMiniPlayerQualityBadge,
-        uiCustomization.showLibraryFormatChips,
-        uiCustomization.effectiveShowNpTopAi,
-        uiCustomization.effectiveShowNpDeckAi
+        uiCustomization.showLibraryFormatChips
     ).count { it }
 
     LazyColumn(
@@ -1003,14 +1163,19 @@ internal fun UiCustomizationSettingsSubPage(
         item {
             SettingsSubPageHeader(
                 title = SettingsSection.UI_CUSTOMIZATION.title,
-                subtitle = "一键预设、隐藏全部 AI，或进入三级页面精细定制各区域显隐",
+                subtitle = "一键预设、AI 入口显隐与播放页 / 主界面分级精简",
                 onBack = onBack
             )
         }
 
-        // Live miniature preview of Now Playing layout
+        // Live miniature preview of Now Playing layout in true phone portrait proportions
         item {
-            NowPlayingMiniWireframeCard(config = uiCustomization, presetLabel = activePreset.label)
+            NowPlayingMiniWireframeCard(
+                config = uiCustomization,
+                presetLabel = activePreset.label,
+                playerVisibleCount = playerVisibleCount,
+                libVisibleCount = libVisibleCount
+            )
         }
 
         // Preset selector
@@ -1073,12 +1238,12 @@ internal fun UiCustomizationSettingsSubPage(
             }
         }
 
-        // Master AI switch with '?' preview
+        // AI Visibility Control (master switch + dual top/deck AI switches)
         item {
             SettingsCard(
                 icon = Icons.Rounded.VisibilityOff,
-                title = "AI 功能显隐总控",
-                subtitle = "开启后立即移除应用内所有 AI 入口，打造纯粹本地播放器"
+                title = "AI 功能显隐",
+                subtitle = "总控可一键移除全部 AI 入口；未关闭时也可在此或「播放页自定义」单独调整"
             ) {
                 UiCustomToggleRow(
                     title = "隐藏所有 AI 功能",
@@ -1096,16 +1261,33 @@ internal fun UiCustomizationSettingsSubPage(
                     onShowHelp = {
                         previewSpec = UiTogglePreviewSpec(
                             title = "隐藏所有 AI 功能",
-                            description = "对比开启与关闭后的底部导航栏及播放页入口变化。",
+                            description = "观察开启总控后底部导航栏从 4 项精简为 3 项的变化（支持点击预览框暂停/切换）。",
                             kind = UiPreviewKind.HIDE_ALL_AI
                         )
                     },
                     testTag = "ui_toggle_hide_all_ai"
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                UiCustomToggleRow(
+                    title = "播放页顶部 AI 快捷图标",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "右上角圆形 AI 导赏按钮（与播放页自定义同步）",
+                    checked = uiCustomization.showNpTopAiButton,
+                    enabled = !uiCustomization.hideAllAiFeatures,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部 AI 快捷图标", "观察播放页右上角圆形 AI 入口显示与隐藏效果。", UiPreviewKind.TOP_AI) }
+                )
+                UiCustomToggleRow(
+                    title = "播放页底栏 AI 图标",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "播放页最底行 AI 入口（与播放页自定义同步）",
+                    checked = uiCustomization.showNpDeckAiButton,
+                    enabled = !uiCustomization.hideAllAiFeatures,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏 AI 图标", "观察底栏功能图标重排并居中对齐的动画。", UiPreviewKind.DECK_AI) }
+                )
             }
         }
 
-        // Clean Level-3 Navigation Cards
+        // Clean Level-3 Navigation Cards with accurate, domain-matched titles
         item {
             Column(
                 modifier = Modifier
@@ -1117,9 +1299,9 @@ internal fun UiCustomizationSettingsSubPage(
                 UiLevel3NavRow(
                     icon = Icons.Rounded.Layers,
                     iconTint = RubyAccent,
-                    title = "播放页元素显隐",
-                    subtitle = "顶部专辑栏、光晕、规格/倍速/复读胶囊、底部播控栏（含对比图示）",
-                    badge = "$playerVisibleCount/13 显示",
+                    title = SettingsSection.UI_CUSTOMIZATION_PLAYER.title,
+                    subtitle = "顶部信息、封面氛围、工具胶囊、播控键与底栏图标（含动态示意）",
+                    badge = "$playerVisibleCount/15 显示",
                     onClick = onOpenPlayerSubPage,
                     testTag = "ui_nav_player_elements"
                 )
@@ -1131,9 +1313,9 @@ internal fun UiCustomizationSettingsSubPage(
                 UiLevel3NavRow(
                     icon = Icons.Rounded.LibraryMusic,
                     iconTint = goldAccent,
-                    title = "曲库、底栏与 AI 入口细项",
-                    subtitle = "MiniPlayer 音质角标、曲库筛选栏、播放页单点 AI 图标（含对比图示）",
-                    badge = "$libVisibleCount/4 显示",
+                    title = SettingsSection.UI_CUSTOMIZATION_LIBRARY.title,
+                    subtitle = "曲库格式筛选芯片栏与迷你播放条音质角标（含动态示意）",
+                    badge = "$libVisibleCount/2 显示",
                     onClick = onOpenLibrarySubPage,
                     testTag = "ui_nav_library_elements"
                 )
@@ -1189,7 +1371,7 @@ internal fun UiCustomizationPlayerSubPage(
         item {
             SettingsSubPageHeader(
                 title = SettingsSection.UI_CUSTOMIZATION_PLAYER.title,
-                subtitle = "点击每一项右侧的「?」即可查看开启与隐藏的效果对比",
+                subtitle = "点击每一项右侧的「?」可播放动态效果示意",
                 onBack = onBack
             )
         }
@@ -1197,7 +1379,28 @@ internal fun UiCustomizationPlayerSubPage(
         item {
             NowPlayingMiniWireframeCard(
                 config = uiCustomization,
-                presetLabel = uiCustomization.matchingPreset().label
+                presetLabel = uiCustomization.matchingPreset().label,
+                playerVisibleCount = listOf(
+                    uiCustomization.showNpAlbumHeader,
+                    uiCustomization.effectiveShowNpTopAi,
+                    uiCustomization.showNpCoverGlow,
+                    uiCustomization.showNpLyricPreviewPill,
+                    uiCustomization.showNpQualityBadge,
+                    uiCustomization.showNpSpeedPill,
+                    uiCustomization.showNpAbLoopPill,
+                    uiCustomization.showNpSleepTimerPill,
+                    uiCustomization.showNpScrubberTime,
+                    uiCustomization.showNpShuffleButton,
+                    uiCustomization.showNpRepeatButton,
+                    uiCustomization.showNpDeckLyricsButton,
+                    uiCustomization.showNpDeckEqButton,
+                    uiCustomization.effectiveShowNpDeckAi,
+                    uiCustomization.showNpDeckQueueButton
+                ).count { it },
+                libVisibleCount = listOf(
+                    uiCustomization.showMiniPlayerQualityBadge,
+                    uiCustomization.showLibraryFormatChips
+                ).count { it }
             )
         }
 
@@ -1205,14 +1408,22 @@ internal fun UiCustomizationPlayerSubPage(
             SettingsCard(
                 icon = Icons.Rounded.Layers,
                 title = "顶部与封面氛围",
-                subtitle = "控制播放页上半部分的专辑标题、光晕与歌词预览"
+                subtitle = "控制播放页上半部分的专辑标题、顶部 AI、光晕与歌词预览"
             ) {
                 UiCustomToggleRow(
                     title = "顶部专辑名与规格副标",
                     subtitle = "收起后顶部留白更纯净，突出大图封面",
                     checked = uiCustomization.showNpAlbumHeader,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAlbumHeader = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部专辑名与规格副标", "关闭后顶部仅保留下拉收起箭头。", UiPreviewKind.ALBUM_HEADER) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部专辑名与规格副标", "观察顶部栏标题文字淡出后的留白变化。", UiPreviewKind.ALBUM_HEADER) }
+                )
+                UiCustomToggleRow(
+                    title = "顶部 AI 快捷图标",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页右上角圆形 AI 导赏按钮（与上级同步）",
+                    checked = uiCustomization.showNpTopAiButton,
+                    enabled = !uiCustomization.hideAllAiFeatures,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部 AI 快捷图标", "观察播放页右上角圆形 AI 入口显示与隐藏效果。", UiPreviewKind.TOP_AI) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
                 UiCustomToggleRow(
@@ -1220,7 +1431,7 @@ internal fun UiCustomizationPlayerSubPage(
                     subtitle = "控制封面背后随主题色呼吸的柔和光晕",
                     checked = uiCustomization.showNpCoverGlow,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpCoverGlow = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("专辑封面动态氛围光晕", "关闭后封面呈现更克制的极简黑胶质感。", UiPreviewKind.COVER_GLOW) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("专辑封面动态氛围光晕", "观察封面背后氛围光环与边缘光线的明暗变化。", UiPreviewKind.COVER_GLOW) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
                 UiCustomToggleRow(
@@ -1228,7 +1439,7 @@ internal fun UiCustomizationPlayerSubPage(
                     subtitle = "轻触胶囊仍可进入逐字歌词舞台",
                     checked = uiCustomization.showNpLyricPreviewPill,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpLyricPreviewPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("单行歌词预览胶囊", "关闭后封面与歌名之间更加紧凑清爽。", UiPreviewKind.LYRIC_PREVIEW_PILL) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("单行歌词预览胶囊", "观察封面下方歌词胶囊出现与收起的过程。", UiPreviewKind.LYRIC_PREVIEW_PILL) }
                 )
             }
         }
@@ -1244,28 +1455,28 @@ internal fun UiCustomizationPlayerSubPage(
                     subtitle = "显示 HI-RES FLAC / LOSSLESS / MP3 等标识",
                     checked = uiCustomization.showNpQualityBadge,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpQualityBadge = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("音质规格徽章", "隐藏后减少文字徽章干扰。", UiPreviewKind.QUALITY_BADGE) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("音质规格徽章", "观察 HI-RES 徽章从工具胶囊栏移出后的重排动画。", UiPreviewKind.QUALITY_BADGE) }
                 )
                 UiCustomToggleRow(
                     title = "倍速胶囊 (1.0x)",
                     subtitle = "隐藏后仍可在设置或音频控制中调整",
                     checked = uiCustomization.showNpSpeedPill,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSpeedPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("倍速胶囊", "控制播放速度快捷切换胶囊显隐。", UiPreviewKind.SPEED_PILL) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("倍速胶囊", "观察「1.0x」胶囊收起后相邻胶囊的自然合拢。", UiPreviewKind.SPEED_PILL) }
                 )
                 UiCustomToggleRow(
                     title = "A-B 复读胶囊",
                     subtitle = "控制区间循环学习工具按钮",
                     checked = uiCustomization.showNpAbLoopPill,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAbLoopPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("A-B 复读胶囊", "适合外语精听与扒谱，纯听歌可隐藏。", UiPreviewKind.AB_LOOP_PILL) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("A-B 复读胶囊", "观察「A-B 复读」胶囊隐藏时其余胶囊平滑重排（非替换成定时）。", UiPreviewKind.AB_LOOP_PILL) }
                 )
                 UiCustomToggleRow(
                     title = "睡眠定时胶囊",
                     subtitle = "控制定时关闭播放入口按钮",
                     checked = uiCustomization.showNpSleepTimerPill,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSleepTimerPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("睡眠定时胶囊", "控制歌名下方的定时按钮显隐。", UiPreviewKind.SLEEP_TIMER_PILL) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("睡眠定时胶囊", "观察歌名下方「定时」胶囊显隐动画。", UiPreviewKind.SLEEP_TIMER_PILL) }
                 )
             }
         }
@@ -1274,28 +1485,28 @@ internal fun UiCustomizationPlayerSubPage(
             SettingsCard(
                 icon = Icons.Rounded.PlayArrow,
                 title = "底部播控与功能栏",
-                subtitle = "进度时间、随机/循环与最底部图标栏"
+                subtitle = "进度时间、随机/循环与最底部功能图标（含底栏 AI 开关）"
             ) {
                 UiCustomToggleRow(
                     title = "进度条两侧时间数字",
                     subtitle = "关闭后只保留极简光轨进度条",
                     checked = uiCustomization.showNpScrubberTime,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpScrubberTime = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("进度条两侧时间数字", "切换是否显示 0:36 / -3:54 时间刻度。", UiPreviewKind.SCRUBBER_TIME) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("进度条两侧时间数字", "观察 0:36 / -3:54 时间刻度显示与收起动画。", UiPreviewKind.SCRUBBER_TIME) }
                 )
                 UiCustomToggleRow(
                     title = "随机播放按钮",
                     subtitle = "主播控区左侧随机开关",
                     checked = uiCustomization.showNpShuffleButton,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpShuffleButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("随机播放按钮", "隐藏后主播控仅保留上一首/播放/下一首。", UiPreviewKind.SHUFFLE_BTN) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("随机播放按钮", "观察主播控区左侧随机键渐隐效果。", UiPreviewKind.SHUFFLE_BTN) }
                 )
                 UiCustomToggleRow(
                     title = "循环模式按钮",
                     subtitle = "主播控区右侧列表/单曲循环开关",
                     checked = uiCustomization.showNpRepeatButton,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpRepeatButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("循环模式按钮", "控制主播控区右侧循环模式切换键。", UiPreviewKind.REPEAT_BTN) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("循环模式按钮", "观察主播控区右侧循环模式键渐隐效果。", UiPreviewKind.REPEAT_BTN) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
                 UiCustomToggleRow(
@@ -1303,7 +1514,7 @@ internal fun UiCustomizationPlayerSubPage(
                     subtitle = "播放页最底行逐字歌词入口",
                     checked = uiCustomization.showNpDeckLyricsButton,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckLyricsButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏歌词按钮", "其余可见按钮会自动居中均匀排布。", UiPreviewKind.DECK_LYRICS) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏歌词按钮", "观察其余可见图标平滑居中重排动画。", UiPreviewKind.DECK_LYRICS) }
                 )
                 UiCustomToggleRow(
                     title = "底栏均衡器按钮",
@@ -1313,11 +1524,19 @@ internal fun UiCustomizationPlayerSubPage(
                     onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏均衡器按钮", "隐藏后仍可从工坊主页打开硬件均衡器。", UiPreviewKind.DECK_EQ) }
                 )
                 UiCustomToggleRow(
+                    title = "底栏 AI 图标",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页最底行 AI 入口（与界面自定义主页同步）",
+                    checked = uiCustomization.showNpDeckAiButton,
+                    enabled = !uiCustomization.hideAllAiFeatures,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏 AI 图标", "观察隐藏底栏 AI 图标后 4 栏转为 3 栏居中效果。", UiPreviewKind.DECK_AI) }
+                )
+                UiCustomToggleRow(
                     title = "底栏队列按钮",
                     subtitle = "播放页最底行播放列表入口",
                     checked = uiCustomization.showNpDeckQueueButton,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckQueueButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏队列按钮", "控制最底部播放队列图标显隐。", UiPreviewKind.DECK_QUEUE) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏队列按钮", "观察最底部队列入口显示与收起动画。", UiPreviewKind.DECK_QUEUE) }
                 )
             }
         }
@@ -1353,7 +1572,7 @@ internal fun UiCustomizationLibrarySubPage(
         item {
             SettingsSubPageHeader(
                 title = SettingsSection.UI_CUSTOMIZATION_LIBRARY.title,
-                subtitle = "精简曲库筛选条、迷你播放器角标与单点 AI 图标",
+                subtitle = "精简主界面曲库筛选条与底栏迷你播放条细节",
                 onBack = onBack
             )
         }
@@ -1361,15 +1580,15 @@ internal fun UiCustomizationLibrarySubPage(
         item {
             SettingsCard(
                 icon = Icons.Rounded.LibraryMusic,
-                title = "曲库与迷你播放器",
-                subtitle = "减少日常列表浏览时的视觉信息密度"
+                title = "曲库与迷你播放条",
+                subtitle = "降低日常列表与底栏视觉密度，露出更多曲目内容"
             ) {
                 UiCustomToggleRow(
                     title = "MiniPlayer 音质角标",
                     subtitle = "在底栏迷你播放条标题旁显示 FLAC / HI-RES 标签",
                     checked = uiCustomization.showMiniPlayerQualityBadge,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showMiniPlayerQualityBadge = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("MiniPlayer 音质角标", "对比显示与隐藏迷你条右侧格式角标的效果。", UiPreviewKind.MINI_BADGE) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("MiniPlayer 音质角标", "观察迷你播放条标题右侧格式徽章的显示与收起动画。", UiPreviewKind.MINI_BADGE) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
                 UiCustomToggleRow(
@@ -1377,33 +1596,7 @@ internal fun UiCustomizationLibrarySubPage(
                     subtitle = "隐藏「全部格式 / 无损 / Hi-Res / 流行压缩」筛选行",
                     checked = uiCustomization.showLibraryFormatChips,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showLibraryFormatChips = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("曲库格式筛选芯片栏", "隐藏后可多露出约一行曲目列表。", UiPreviewKind.LIB_CHIPS) }
-                )
-            }
-        }
-
-        item {
-            SettingsCard(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "播放页 AI 按钮细项",
-                subtitle = if (uiCustomization.hideAllAiFeatures) "当前已开启「隐藏所有 AI 功能」，以下两项均已强制隐藏" else "保留 AI 标签页时，仍可单独收起播放页 AI 图标"
-            ) {
-                UiCustomToggleRow(
-                    title = "顶部 AI 快捷图标",
-                    subtitle = "播放页右上角圆形 AI 导赏按钮",
-                    checked = uiCustomization.showNpTopAiButton,
-                    enabled = !uiCustomization.hideAllAiFeatures,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部 AI 快捷图标", "对比播放页右上角是否保留圆形 AI 按钮。", UiPreviewKind.TOP_AI) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
-                UiCustomToggleRow(
-                    title = "底栏 AI 图标",
-                    subtitle = "播放页最底行 AI 声学对话入口",
-                    checked = uiCustomization.showNpDeckAiButton,
-                    enabled = !uiCustomization.hideAllAiFeatures,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏 AI 图标", "隐藏后底部功能栏自动均匀重排。", UiPreviewKind.DECK_AI) }
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("曲库格式筛选芯片栏", "观察筛选条收起后下方曲目列表上移露出更多空间的效果。", UiPreviewKind.LIB_CHIPS) }
                 )
             }
         }
@@ -1518,10 +1711,12 @@ private fun UiCustomToggleRow(
 @Composable
 private fun NowPlayingMiniWireframeCard(
     config: UiCustomizationConfig,
-    presetLabel: String
+    presetLabel: String,
+    playerVisibleCount: Int,
+    libVisibleCount: Int
 ) {
     val goldAccent = adaptiveGoldColor()
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -1532,139 +1727,200 @@ private fun NowPlayingMiniWireframeCard(
             )
             .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "播放页实时布局预览",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.85f),
-                fontWeight = FontWeight.SemiBold
-            )
-            FontMiniTag(label = presetLabel, color = goldAccent)
-        }
-
-        // Mini phone screen mockup reflecting live switches
+        // True portrait phone ratio container (never stretched wide)
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .width(126.dp)
+                .aspectRatio(9f / 18.5f)
+                .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF0E0F16))
-                .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .border(1.1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
-                if (config.showNpAlbumHeader) {
-                    Text("闪耀双瞳 · FLAC 24-bit", fontSize = 8.sp, color = Color.White.copy(alpha = 0.72f))
-                } else {
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                if (config.effectiveShowNpTopAi) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(12.dp))
-                } else {
-                    Spacer(modifier = Modifier.size(12.dp))
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(72.dp)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.linearGradient(
-                            if (config.showNpCoverGlow) listOf(Color(0xFFE04868), Color(0xFF3E4A7A))
-                            else listOf(Color(0xFF2B2D3C), Color(0xFF1D1E28))
-                        )
-                    )
-                    .border(
-                        width = if (config.showNpCoverGlow) 1.dp else 0.5.dp,
-                        color = if (config.showNpCoverGlow) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-            )
-
-            if (config.showNpLyricPreviewPill) {
                 Box(
                     modifier = Modifier
+                        .width(20.dp)
+                        .height(2.5.dp)
                         .clip(RoundedCornerShape(99.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .background(Color.White.copy(alpha = 0.25f))
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("星光落进耳机的第 37 秒", fontSize = 7.sp, color = Color.White.copy(alpha = 0.75f))
-                }
-            }
-
-            if (config.hasAnyNpUtilityPill) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (config.showNpQualityBadge) MiniPreviewChip("HI-RES", goldAccent)
-                    if (config.showNpSpeedPill) MiniPreviewChip("1.0x", Color.White.copy(alpha = 0.72f))
-                    if (config.showNpAbLoopPill) MiniPreviewChip("A-B", Color.White.copy(alpha = 0.72f))
-                    if (config.showNpSleepTimerPill) MiniPreviewChip("定时", Color.White.copy(alpha = 0.72f))
-                }
-            }
-
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.18f))) {
-                    Box(modifier = Modifier.fillMaxWidth(0.38f).height(3.dp).clip(RoundedCornerShape(99.dp)).background(Color.White))
-                }
-                if (config.showNpScrubberTime) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0:36", fontSize = 7.sp, color = Color.White.copy(alpha = 0.5f))
-                        Text("-3:54", fontSize = 7.sp, color = Color.White.copy(alpha = 0.5f))
+                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
+                    if (config.showNpAlbumHeader) {
+                        Text("24-bit", fontSize = 6.5.sp, color = Color.White.copy(alpha = 0.72f))
+                    } else {
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    if (config.effectiveShowNpTopAi) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(9.dp))
+                    } else {
+                        Spacer(modifier = Modifier.size(9.dp))
                     }
                 }
             }
 
-            Row(
+            // Properly proportioned square album artwork
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (config.showNpShuffleButton) Icon(Icons.Rounded.Shuffle, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(12.dp))
-                Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(13.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            Brush.linearGradient(
+                                if (config.showNpCoverGlow) listOf(Color(0xFFE04868), Color(0xFF3E4A7A))
+                                else listOf(Color(0xFF2B2D3C), Color(0xFF1D1E28))
+                            )
+                        )
+                        .border(
+                            width = if (config.showNpCoverGlow) 1.dp else 0.5.dp,
+                            color = if (config.showNpCoverGlow) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.10f),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                )
+
+                if (config.showNpLyricPreviewPill) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    ) {
+                        Text("温暖的雪", fontSize = 6.sp, color = Color.White.copy(alpha = 0.75f))
+                    }
                 }
-                Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                if (config.showNpRepeatButton) Icon(Icons.Rounded.Repeat, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(12.dp))
             }
 
-            if (config.hasAnyNpDeckButton) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (config.hasAnyNpUtilityPill) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        if (config.showNpQualityBadge) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(goldAccent.copy(alpha = 0.22f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("HR", fontSize = 5.5.sp, color = goldAccent) }
+                        if (config.showNpSpeedPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("1x", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
+                        if (config.showNpAbLoopPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("AB", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
+                        if (config.showNpSleepTimerPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("定", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
+                    }
+                }
+
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.2f))) {
+                        Box(modifier = Modifier.fillMaxWidth(0.4f).height(2.dp).clip(RoundedCornerShape(99.dp)).background(Color.White))
+                    }
+                    if (config.showNpScrubberTime) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("0:36", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.5f))
+                            Text("-3:54", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    if (config.showNpDeckLyricsButton) Icon(Icons.Rounded.Lyrics, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(11.dp))
-                    if (config.showNpDeckEqButton) Icon(Icons.Rounded.Equalizer, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(11.dp))
-                    if (config.effectiveShowNpDeckAi) Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(11.dp))
-                    if (config.showNpDeckQueueButton) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(11.dp))
+                    if (config.showNpShuffleButton) Icon(Icons.Rounded.Shuffle, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(8.dp))
+                    Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    Box(modifier = Modifier.size(16.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(9.dp))
+                    }
+                    Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(10.dp))
+                    if (config.showNpRepeatButton) Icon(Icons.Rounded.Repeat, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(8.dp))
+                }
+
+                if (config.hasAnyNpDeckButton) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        if (config.showNpDeckLyricsButton) Icon(Icons.Rounded.Lyrics, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(8.dp))
+                        if (config.showNpDeckEqButton) Icon(Icons.Rounded.Equalizer, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(8.dp))
+                        if (config.effectiveShowNpDeckAi) Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(8.dp))
+                        if (config.showNpDeckQueueButton) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White.copy(alpha = 0.65f), modifier = Modifier.size(8.dp))
+                    }
                 }
             }
+        }
+
+        // Right column: live summary aligned cleanly next to the portrait preview
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "播放页实时预览",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            FontMiniTag(label = presetLabel, color = goldAccent)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (config.hideAllAiFeatures) "AI 状态：已隐藏全部 AI 入口" else "AI 状态：保留 AI 功能",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (config.hideAllAiFeatures) EmeraldLossless else Color.White.copy(alpha = 0.85f)
+                )
+                Text(
+                    text = "播放页元素：已显示 $playerVisibleCount / 15 项",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+                Text(
+                    text = "主界面元素：已显示 $libVisibleCount / 2 项",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+            }
+            Text(
+                text = "真实竖屏比例实时渲染。调整下方开关或进入子页面微调，左侧构图即时变化。",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.56f)
+            )
         }
     }
 }
 
 @Composable
-private fun MiniPreviewChip(label: String, color: Color) {
+private fun MiniPreviewChip(
+    label: String,
+    color: Color,
+    highlighted: Boolean = false
+) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(color.copy(alpha = 0.16f))
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .background(color.copy(alpha = if (highlighted) 0.24f else 0.16f))
+            .then(
+                if (highlighted) Modifier.border(0.9.dp, color, RoundedCornerShape(99.dp))
+                else Modifier
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
-        Text(text = label, fontSize = 7.sp, color = color)
+        Text(text = label, fontSize = 8.sp, color = color, fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
@@ -1674,6 +1930,25 @@ private fun UiToggleVisualPreviewDialog(
     onDismiss: () -> Unit
 ) {
     val goldAccent = adaptiveGoldColor()
+    var demoVisible by remember(spec.kind) { mutableStateOf(true) }
+    var paused by remember(spec.kind) { mutableStateOf(false) }
+
+    LaunchedEffect(spec.kind, paused) {
+        if (!paused) {
+            while (true) {
+                delay(1450L)
+                demoVisible = !demoVisible
+            }
+        }
+    }
+
+    val stateLabel = if (spec.kind == UiPreviewKind.HIDE_ALL_AI) {
+        if (demoVisible) "关闭总控（保留 AI 入口）" else "开启总控（已隐藏全部 AI）"
+    } else {
+        if (demoVisible) "当前示意：开启显示" else "当前示意：隐藏收起"
+    }
+    val stateAccent = if (demoVisible) EmeraldLossless else RubyAccent
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1686,23 +1961,51 @@ private fun UiToggleVisualPreviewDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF10111A))
+                        .border(0.9.dp, stateAccent.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            paused = true
+                            demoVisible = !demoVisible
+                        }
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PreviewStateBox(
-                        label = if (spec.kind == UiPreviewKind.HIDE_ALL_AI) "关闭（含 AI）" else "显示状态",
-                        accent = EmeraldLossless,
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RenderUiPreviewSnippet(spec.kind, isAlternate = false, goldAccent = goldAccent)
+                        Text(
+                            text = stateLabel,
+                            fontSize = 11.sp,
+                            color = stateAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (paused) "点击继续轮播" else "点击手动切换",
+                            fontSize = 9.sp,
+                            color = Color.White.copy(alpha = 0.45f)
+                        )
                     }
-                    PreviewStateBox(
-                        label = if (spec.kind == UiPreviewKind.HIDE_ALL_AI) "开启（无 AI）" else "隐藏状态",
-                        accent = RubyAccent,
-                        modifier = Modifier.weight(1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(68.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF171825))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        RenderUiPreviewSnippet(spec.kind, isAlternate = true, goldAccent = goldAccent)
+                        RenderAnimatedUiPreview(
+                            kind = spec.kind,
+                            visible = demoVisible,
+                            goldAccent = goldAccent
+                        )
                     }
                 }
             }
@@ -1714,105 +2017,314 @@ private fun UiToggleVisualPreviewDialog(
 }
 
 @Composable
-private fun PreviewStateBox(
-    label: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF10111A))
-            .border(0.8.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(text = label, fontSize = 10.sp, color = accent, fontWeight = FontWeight.SemiBold)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun RenderUiPreviewSnippet(
+private fun RenderAnimatedUiPreview(
     kind: UiPreviewKind,
-    isAlternate: Boolean,
+    visible: Boolean,
     goldAccent: Color
 ) {
+    val horizEnter = fadeIn(tween(260)) + expandHorizontally(tween(260))
+    val horizExit = fadeOut(tween(220)) + shrinkHorizontally(tween(220))
+    val vertEnter = fadeIn(tween(260)) + expandVertically(tween(260))
+    val vertExit = fadeOut(tween(220)) + shrinkVertically(tween(220))
+
     when (kind) {
         UiPreviewKind.HIDE_ALL_AI -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(99.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .animateContentSize(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("曲库", fontSize = 9.sp, color = Color.White)
-            Text("歌单", fontSize = 9.sp, color = Color.White.copy(alpha = 0.7f))
-            if (!isAlternate) Text("AI", fontSize = 9.sp, color = goldAccent, fontWeight = FontWeight.Bold)
-            Text("工坊", fontSize = 9.sp, color = Color.White.copy(alpha = 0.7f))
+            Text("曲库", fontSize = 10.sp, color = Color.White)
+            Text("歌单", fontSize = 10.sp, color = Color.White.copy(alpha = 0.72f))
+            AnimatedVisibility(visible = visible, enter = horizEnter, exit = horizExit) {
+                MiniPreviewChip(label = "AI 对话", color = goldAccent, highlighted = true)
+            }
+            Text("工坊", fontSize = 10.sp, color = Color.White.copy(alpha = 0.72f))
         }
-        UiPreviewKind.ALBUM_HEADER -> Row(
-            modifier = Modifier.fillMaxWidth(),
+
+        UiPreviewKind.ALBUM_HEADER, UiPreviewKind.TOP_AI -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("v", fontSize = 10.sp, color = Color.White.copy(alpha = 0.7f))
-            if (!isAlternate) Text("专辑名 · 24bit", fontSize = 8.sp, color = Color.White)
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        UiPreviewKind.COVER_GLOW -> Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    if (!isAlternate) Brush.radialGradient(listOf(RubyAccent, Color(0xFF282A3A)))
-                    else Brush.linearGradient(listOf(Color(0xFF2B2D3C), Color(0xFF1D1E28)))
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("v", fontSize = 10.sp, color = Color.White)
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.ALBUM_HEADER) visible else true,
+                enter = fadeIn(tween(240)),
+                exit = fadeOut(tween(220))
+            ) {
+                Text(
+                    text = "闪耀双瞳 · 24-BIT",
+                    fontSize = 9.sp,
+                    color = if (kind == UiPreviewKind.ALBUM_HEADER) goldAccent else Color.White.copy(alpha = 0.72f)
                 )
-        )
-        UiPreviewKind.LYRIC_PREVIEW_PILL -> if (!isAlternate) MiniPreviewChip("温暖的雪", Color.White) else Text("（留白更简洁）", fontSize = 8.sp, color = Color.White.copy(alpha = 0.4f))
-        UiPreviewKind.QUALITY_BADGE -> if (!isAlternate) MiniPreviewChip("HI-RES FLAC", goldAccent) else MiniPreviewChip("1.0x", Color.White.copy(alpha = 0.6f))
-        UiPreviewKind.SPEED_PILL -> if (!isAlternate) MiniPreviewChip("1.0x", Color.White) else MiniPreviewChip("A-B", Color.White.copy(alpha = 0.6f))
-        UiPreviewKind.AB_LOOP_PILL -> if (!isAlternate) MiniPreviewChip("A-B 复读", Color.White) else MiniPreviewChip("定时", Color.White.copy(alpha = 0.6f))
-        UiPreviewKind.SLEEP_TIMER_PILL -> if (!isAlternate) MiniPreviewChip("定时", Color.White) else Text("（隐藏）", fontSize = 8.sp, color = Color.White.copy(alpha = 0.4f))
-        UiPreviewKind.SCRUBBER_TIME -> Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.3f)))
-            if (!isAlternate) Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("0:36", fontSize = 7.sp, color = Color.White.copy(alpha = 0.7f))
-                Text("-3:54", fontSize = 7.sp, color = Color.White.copy(alpha = 0.7f))
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.TOP_AI) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .then(
+                            if (kind == UiPreviewKind.TOP_AI) Modifier.border(1.dp, goldAccent, CircleShape)
+                            else Modifier
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(12.dp))
+                }
             }
         }
-        UiPreviewKind.SHUFFLE_BTN, UiPreviewKind.REPEAT_BTN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!(isAlternate && kind == UiPreviewKind.SHUFFLE_BTN)) Icon(Icons.Rounded.Shuffle, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
-            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-            if (!(isAlternate && kind == UiPreviewKind.REPEAT_BTN)) Icon(Icons.Rounded.Repeat, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+
+        UiPreviewKind.COVER_GLOW -> {
+            val glowAlpha by animateFloatAsState(
+                targetValue = if (visible) 1f else 0f,
+                animationSpec = tween(420),
+                label = "preview_cover_glow_alpha"
+            )
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .graphicsLayer { alpha = glowAlpha }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.radialGradient(
+                                listOf(RubyAccent.copy(alpha = 0.65f), Color.Transparent)
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4A568C), Color(0xFF232638))))
+                        .border(
+                            width = (0.6f + 0.8f * glowAlpha).dp,
+                            color = Color.White.copy(alpha = 0.14f + 0.35f * glowAlpha),
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                )
+            }
         }
-        UiPreviewKind.DECK_LYRICS, UiPreviewKind.DECK_EQ, UiPreviewKind.DECK_QUEUE, UiPreviewKind.DECK_AI -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+
+        UiPreviewKind.LYRIC_PREVIEW_PILL -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.animateContentSize()
         ) {
-            if (!(isAlternate && kind == UiPreviewKind.DECK_LYRICS)) Icon(Icons.Rounded.Lyrics, null, tint = Color.White, modifier = Modifier.size(13.dp))
-            if (!(isAlternate && kind == UiPreviewKind.DECK_EQ)) Icon(Icons.Rounded.Equalizer, null, tint = Color.White, modifier = Modifier.size(13.dp))
-            if (!(isAlternate && kind == UiPreviewKind.DECK_AI)) Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-            if (!(isAlternate && kind == UiPreviewKind.DECK_QUEUE)) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White, modifier = Modifier.size(13.dp))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFFE04868), Color(0xFF3E4A7A))))
+            )
+            AnimatedVisibility(visible = visible, enter = vertEnter, exit = vertExit) {
+                MiniPreviewChip(label = "星光落进耳机的第 37 秒", color = Color.White, highlighted = true)
+            }
         }
-        UiPreviewKind.TOP_AI -> Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (!isAlternate) Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(13.dp))
-            } else Text("（隐藏）", fontSize = 8.sp, color = Color.White.copy(alpha = 0.4f))
+
+        // Contextual 4-pill bar: target pill animates smoothly while real neighbors stay put!
+        UiPreviewKind.QUALITY_BADGE,
+        UiPreviewKind.SPEED_PILL,
+        UiPreviewKind.AB_LOOP_PILL,
+        UiPreviewKind.SLEEP_TIMER_PILL -> Row(
+            modifier = Modifier.animateContentSize(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.QUALITY_BADGE) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                MiniPreviewChip("HI-RES", goldAccent, highlighted = kind == UiPreviewKind.QUALITY_BADGE)
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.SPEED_PILL) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                MiniPreviewChip("1.0x", Color.White, highlighted = kind == UiPreviewKind.SPEED_PILL)
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.AB_LOOP_PILL) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                MiniPreviewChip("A-B 复读", RubyAccent, highlighted = kind == UiPreviewKind.AB_LOOP_PILL)
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.SLEEP_TIMER_PILL) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                MiniPreviewChip("定时", Color.White, highlighted = kind == UiPreviewKind.SLEEP_TIMER_PILL)
+            }
         }
-        UiPreviewKind.MINI_BADGE -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("雪中的心愿", fontSize = 9.sp, color = Color.White)
-            if (!isAlternate) MiniPreviewChip("FLAC", goldAccent)
+
+        UiPreviewKind.SCRUBBER_TIME -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.42f)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.White)
+                )
+            }
+            AnimatedVisibility(visible = visible, enter = vertEnter, exit = vertExit) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("0:36", fontSize = 9.sp, color = goldAccent)
+                    Text("-3:54", fontSize = 9.sp, color = Color.White.copy(alpha = 0.72f))
+                }
+            }
         }
-        UiPreviewKind.LIB_CHIPS -> if (!isAlternate) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            MiniPreviewChip("全部", RubyAccent)
-            MiniPreviewChip("无损", Color.White.copy(alpha = 0.7f))
-        } else Text("（多显示一行曲目）", fontSize = 8.sp, color = Color.White.copy(alpha = 0.45f))
+
+        UiPreviewKind.SHUFFLE_BTN, UiPreviewKind.REPEAT_BTN -> Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.animateContentSize()
+        ) {
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.SHUFFLE_BTN) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    null,
+                    tint = if (kind == UiPreviewKind.SHUFFLE_BTN) RubyAccent else Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(14.dp))
+            }
+            Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.REPEAT_BTN) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(
+                    Icons.Rounded.Repeat,
+                    null,
+                    tint = if (kind == UiPreviewKind.REPEAT_BTN) RubyAccent else Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        UiPreviewKind.DECK_LYRICS, UiPreviewKind.DECK_EQ, UiPreviewKind.DECK_AI, UiPreviewKind.DECK_QUEUE -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.DECK_LYRICS) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(Icons.Rounded.Lyrics, null, tint = if (kind == UiPreviewKind.DECK_LYRICS) RubyAccent else Color.White, modifier = Modifier.size(16.dp))
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.DECK_EQ) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(Icons.Rounded.Equalizer, null, tint = if (kind == UiPreviewKind.DECK_EQ) RubyAccent else Color.White, modifier = Modifier.size(16.dp))
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.DECK_AI) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = goldAccent, modifier = Modifier.size(16.dp))
+            }
+            AnimatedVisibility(
+                visible = if (kind == UiPreviewKind.DECK_QUEUE) visible else true,
+                enter = horizEnter,
+                exit = horizExit
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = if (kind == UiPreviewKind.DECK_QUEUE) RubyAccent else Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        UiPreviewKind.MINI_BADGE -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .animateContentSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(modifier = Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(RubyAccent.copy(alpha = 0.65f)))
+            Text("雪中的心愿", fontSize = 10.sp, color = Color.White)
+            AnimatedVisibility(visible = visible, enter = horizEnter, exit = horizExit) {
+                MiniPreviewChip("FLAC", goldAccent, highlighted = true)
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
+
+        UiPreviewKind.LIB_CHIPS -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            AnimatedVisibility(visible = visible, enter = vertEnter, exit = vertExit) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MiniPreviewChip("全部格式", RubyAccent, highlighted = true)
+                    MiniPreviewChip("无损", Color.White.copy(alpha = 0.72f))
+                    MiniPreviewChip("Hi-Res", Color.White.copy(alpha = 0.72f))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("雪中的心愿 · 星瞳 (FLAC)", fontSize = 9.sp, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
     }
 }

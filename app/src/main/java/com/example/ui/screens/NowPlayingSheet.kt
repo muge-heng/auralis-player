@@ -132,6 +132,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AudioBookmark
 import com.example.model.AuraPalette
@@ -2560,66 +2561,82 @@ private fun ElasticScrubber(
         label = "scrubber_scale"
     )
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        AnimatedVisibility(
+    Box(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Slider(
+                value = displayFraction,
+                onValueChange = { value ->
+                    isDragging = true
+                    dragFraction = value
+                    val bucket = (value * 24).toInt()
+                    if (bucket != lastHapticBucket) {
+                        lastHapticBucket = bucket
+                        onScrubHaptic()
+                    }
+                },
+                onValueChangeFinished = {
+                    onSeekTo((dragFraction * safeDuration).toLong())
+                    isDragging = false
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = ink,
+                    activeTrackColor = ink,
+                    inactiveTrackColor = ink.copy(alpha = 0.20f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { scaleY = scrubberScaleY }
+            )
+            if (showTimestamps) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = displayPosMs.formatDuration(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isDragging) accentGold else ink.copy(alpha = 0.72f)
+                    )
+                    Text(
+                        text = "-${(safeDuration - displayPosMs).coerceAtLeast(0L).formatDuration()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink.copy(alpha = 0.56f)
+                    )
+                }
+            }
+        }
+
+        // Floating translucent scrub timestamp overlay: never pushes upper UI elements upward
+        androidx.compose.animation.AnimatedVisibility(
             visible = isDragging,
-            enter = fadeIn() + scaleIn(initialScale = 0.85f),
-            exit = fadeOut() + scaleOut(targetScale = 0.85f),
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            enter = fadeIn(tween(120)) + scaleIn(initialScale = 0.88f),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.88f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (-26).dp)
+                .zIndex(10f)
         ) {
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(ink.copy(alpha = 0.12f))
-                    .padding(horizontal = 12.dp, vertical = 3.dp)
+                    .background(
+                        if (darkTheme) Color(0xFF12131E).copy(alpha = 0.82f)
+                        else Color(0xFFF7F7FC).copy(alpha = 0.88f)
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        color = if (darkTheme) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "${displayPosMs.formatDuration()} / ${safeDuration.formatDuration()}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = accentGold
-                )
-            }
-        }
-        Slider(
-            value = displayFraction,
-            onValueChange = { value ->
-                isDragging = true
-                dragFraction = value
-                val bucket = (value * 24).toInt()
-                if (bucket != lastHapticBucket) {
-                    lastHapticBucket = bucket
-                    onScrubHaptic()
-                }
-            },
-            onValueChangeFinished = {
-                onSeekTo((dragFraction * safeDuration).toLong())
-                isDragging = false
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = ink,
-                activeTrackColor = ink,
-                inactiveTrackColor = ink.copy(alpha = 0.20f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { scaleY = scrubberScaleY }
-        )
-        if (showTimestamps) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = displayPosMs.formatDuration(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isDragging) accentGold else ink.copy(alpha = 0.72f)
-                )
-                Text(
-                    text = "-${(safeDuration - displayPosMs).coerceAtLeast(0L).formatDuration()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ink.copy(alpha = 0.56f)
+                    color = accentGold,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }

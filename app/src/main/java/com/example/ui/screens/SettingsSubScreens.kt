@@ -147,15 +147,15 @@ enum class SettingsSection(
     ),
     UI_CUSTOMIZATION(
         title = "界面自定义",
-        subtitle = "一键预设、隐藏全部 AI 与三级页面精细定制"
+        subtitle = "一键预设、AI 入口显隐与播放页 / 主界面分级精简"
     ),
     UI_CUSTOMIZATION_PLAYER(
-        title = "播放页元素显隐",
-        subtitle = "顶部专辑栏、光晕、工具胶囊与底部播控栏（含对比图示）"
+        title = "播放页自定义",
+        subtitle = "顶部信息、封面氛围、工具胶囊、播控键与底栏图标"
     ),
     UI_CUSTOMIZATION_LIBRARY(
-        title = "曲库与底栏精简",
-        subtitle = "MiniPlayer 角标、曲库格式筛选与播放页单点 AI 按钮"
+        title = "主界面与列表自定义",
+        subtitle = "曲库格式筛选条与迷你播放条角标"
     ),
     PLAYBACK_TRANSITION(
         title = "播放与过渡",
