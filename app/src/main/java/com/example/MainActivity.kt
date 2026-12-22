@@ -302,6 +302,8 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
     val cachedGoogleFonts by viewModel.cachedGoogleFonts.collectAsStateWithLifecycle()
     val downloadingFontProgress by viewModel.downloadingFontProgress.collectAsStateWithLifecycle()
     val uiCustomization by viewModel.uiCustomization.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val selectedUpdateChannel by viewModel.selectedUpdateChannel.collectAsStateWithLifecycle()
 
     val visibleDestinations = remember(uiCustomization.hideAllAiFeatures) {
         if (uiCustomization.hideAllAiFeatures) {
@@ -981,6 +983,13 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             pendingBackupImport = pendingSettingsBackupImport,
                             onConfirmImportSettingsBackup = viewModel::confirmImportSettingsBackup,
                             onDismissImportSettingsBackup = viewModel::dismissImportSettingsBackup,
+                            appUpdateState = appUpdateState,
+                            selectedUpdateChannel = selectedUpdateChannel,
+                            onCheckForUpdates = viewModel::checkForAppUpdates,
+                            onSelectUpdateChannel = viewModel::selectUpdateDownloadChannel,
+                            onDownloadUpdate = viewModel::downloadAppUpdate,
+                            onInstallUpdate = viewModel::installDownloadedUpdate,
+                            onOpenExternalUrl = viewModel::openExternalUrlInBrowser,
                             contentBottomPadding = scrollableTabBottomPadding,
                             subPageBottomPadding = navBarBottomDp
                         )

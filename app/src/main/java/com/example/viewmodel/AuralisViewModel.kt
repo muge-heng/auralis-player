@@ -25,6 +25,10 @@ import com.example.data.lyrics.AudioLyricsTagWriter
 import com.example.data.lyrics.AudioTagWriteOutcome
 import com.example.data.lyrics.LyricParser
 import com.example.data.lyrics.OnlineLyricClient
+import com.example.data.update.AppUpdateManager
+import com.example.data.update.AppUpdateState
+import com.example.data.update.RemoteReleaseInfo
+import com.example.data.update.UpdateDownloadChannel
 import com.example.data.scanner.DuplicateTrackGroup
 import com.example.data.scanner.ImportConflictDecision
 import com.example.data.scanner.ImportQualityConflict
@@ -41,6 +45,7 @@ import com.example.model.AiErrorReport
 import com.example.model.AiSessionRuntimeState
 import com.example.model.AiSuggestedPlaylist
 import com.example.model.AppFontSourceType
+import com.example.model.AppVersionInfo
 import com.example.model.AudioBookmark
 import com.example.model.AudioTransitionConfig
 import com.example.model.AuraPalette
@@ -74,6 +79,7 @@ import com.example.model.Track
 import com.example.model.TrackMetadataOverride
 import com.example.model.UiCustomizationConfig
 import com.example.model.UiPreset
+import com.example.ui.components.openExternalUrl
 import com.example.model.normalizeEqBands
 import com.example.playback.AcousticDspEngine
 import com.example.playback.HapticEngine
@@ -168,6 +174,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
 
     private val prefs = PreferencesRepository(context)
     val fontManager = FontManager(context)
+    val appUpdateManager = AppUpdateManager(context)
     private val metadataExtractor = MetadataExtractor(context)
     private val scanner = LocalMusicScanner(context, metadataExtractor)
     private val onlineLyricClient = OnlineLyricClient()
@@ -253,6 +260,14 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
 
     private val _downloadingFontProgress = MutableStateFlow<Map<String, FontDownloadProgress>>(emptyMap())
     val downloadingFontProgress: StateFlow<Map<String, FontDownloadProgress>> = _downloadingFontProgress.asStateFlow()
+
+    private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
+
+    private val _selectedUpdateChannel = MutableStateFlow(UpdateDownloadChannel.GH_PROXY_ONE)
+    val selectedUpdateChannel: StateFlow<UpdateDownloadChannel> = _selectedUpdateChannel.asStateFlow()
+
+    private var updateDownloadJob: kotlinx.coroutines.Job? = null
 
     private val _isBootDataReady = MutableStateFlow(false)
     val isBootDataReady: StateFlow<Boolean> = _isBootDataReady.asStateFlow()
@@ -2581,6 +2596,88 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         haptics.springImpact()
         prefs.updateUiCustomization(UiCustomizationConfig.forPreset(preset))
         showBanner("已切换界面预设：${preset.label}", StatusToastLevel.SUCCESS)
+    }
+
+    fun checkForAppUpdates() = viewModelScope.launch {
+        val cur = _appUpdateState.value
+        if (cur is AppUpdateState.Checking || cur is AppUpdateState.Downloading) return@launch
+        _appUpdateState.value = AppUpdateState.Checking
+        appUpdateManager.checkLatestRelease(AppVersionInfo.CURRENT_VERSION)
+            .onSuccess { remote ->
+                val cmp = AppUpdateManager.compareSemVer(remote.versionName, AppVersionInfo.CURRENT_VERSION)
+                _appUpdateState.value = if (cmp > 0) {
+                    AppUpdateState.UpdateAvailable(AppVersionInfo.CURRENT_VERSION, remote)
+                } else {
+                    AppUpdateState.UpToDate(AppVersionInfo.CURRENT_VERSION, remote)
+                }
+            }
+            .onFailure { err ->
+                _appUpdateState.value = AppUpdateState.Error(
+                    err.message?.takeIf { it.isNotBlank() } ?: "检查更新失败，请检查网络连接后重试"
+                )
+            }
+    }
+
+    fun selectUpdateDownloadChannel(channel: UpdateDownloadChannel) {
+        haptics.tick()
+        _selectedUpdateChannel.value = channel
+    }
+
+    fun openExternalUrlInBrowser(url: String) {
+        val opened = openExternalUrl(context, url)
+        if (!opened) {
+            showBanner("未能打开系统浏览器，请手动访问：$url", StatusToastLevel.WARNING)
+        }
+    }
+
+    fun downloadAppUpdate(release: RemoteReleaseInfo) {
+        val channel = _selectedUpdateChannel.value
+        if (channel == UpdateDownloadChannel.EXTERNAL_BROWSER) {
+            openExternalUrlInBrowser(release.apkDownloadUrl ?: release.htmlUrl)
+            return
+        }
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateState.Downloading(
+                release = release,
+                channel = channel,
+                fraction = 0.01f,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes
+            )
+            appUpdateManager.downloadUpdateApk(release, channel) { fraction, downloaded, total ->
+                _appUpdateState.value = AppUpdateState.Downloading(
+                    release = release,
+                    channel = channel,
+                    fraction = fraction,
+                    downloadedBytes = downloaded,
+                    totalBytes = total
+                )
+            }.onSuccess { file ->
+                _appUpdateState.value = AppUpdateState.ReadyToInstall(release, file)
+                showBanner("新版本安装包下载完成", StatusToastLevel.SUCCESS)
+                installDownloadedUpdate(file)
+            }.onFailure { err ->
+                _appUpdateState.value = AppUpdateState.Error(
+                    err.message?.takeIf { it.isNotBlank() } ?: "下载安装包失败，建议切换下载渠道重试"
+                )
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(apkFile: java.io.File) {
+        if (!apkFile.exists()) {
+            _appUpdateState.value = AppUpdateState.Error("安装包文件已清理或不存在，请重新下载")
+            return
+        }
+        runCatching {
+            context.startActivity(appUpdateManager.buildInstallIntent(apkFile))
+        }.onFailure { err ->
+            showBanner(
+                "拉起系统安装器失败：${err.message ?: "请在系统设置中允许安装未知应用"}",
+                StatusToastLevel.WARNING
+            )
+        }
     }
 
     fun updateEqState(state: EqState) = viewModelScope.launch {

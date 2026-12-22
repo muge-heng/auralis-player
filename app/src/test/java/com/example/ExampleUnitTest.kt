@@ -1786,6 +1786,64 @@ class ExampleUnitTest {
         assertEquals(com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE, decoded.uiCustomization.coverTapAction)
         assertFalse(decoded.uiCustomization.showNpSleepTimerPill)
     }
+
+    @Test
+    fun v110AppUpdateManagerParsesReleaseResolvesChannelsAndComparesSemVer() {
+        assertTrue(com.example.data.update.AppUpdateManager.compareSemVer("1.1.1", "1.1.0") > 0)
+        assertTrue(com.example.data.update.AppUpdateManager.compareSemVer("v1.2.0", "1.1.9") > 0)
+        assertEquals(0, com.example.data.update.AppUpdateManager.compareSemVer("v1.1.0", "1.1.0"))
+        assertTrue(com.example.data.update.AppUpdateManager.compareSemVer("1.0.3", "1.1.0") < 0)
+
+        val rawUrl = "https://github.com/muge-heng/auralis-player/releases/download/v1.0.3/Auralis-v1.0.3.apk"
+        assertEquals(
+            "https://gh-proxy.com/$rawUrl",
+            com.example.data.update.AppUpdateManager.resolveDownloadUrl(
+                rawUrl,
+                com.example.data.update.UpdateDownloadChannel.GH_PROXY_ONE
+            )
+        )
+        assertEquals(
+            "https://ghfast.top/$rawUrl",
+            com.example.data.update.AppUpdateManager.resolveDownloadUrl(
+                rawUrl,
+                com.example.data.update.UpdateDownloadChannel.GH_PROXY_TWO
+            )
+        )
+        assertEquals(
+            rawUrl,
+            com.example.data.update.AppUpdateManager.resolveDownloadUrl(
+                rawUrl,
+                com.example.data.update.UpdateDownloadChannel.GITHUB_DIRECT
+            )
+        )
+
+        val jsonPayload = """
+            [
+              {
+                "tag_name": "v1.2.0",
+                "name": "Auralis v1.2.0",
+                "body": "\uFEFF## 更新内容\n- 新增检查更新功能",
+                "published_at": "2026-12-23T08:00:00Z",
+                "html_url": "https://github.com/muge-heng/auralis-player/releases/tag/v1.2.0",
+                "assets": [
+                  {
+                    "name": "Auralis-v1.2.0.apk",
+                    "browser_download_url": "https://github.com/muge-heng/auralis-player/releases/download/v1.2.0/Auralis-v1.2.0.apk",
+                    "size": 19500000
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val parsed = com.example.data.update.AppUpdateManager.parseReleaseJson(jsonPayload)
+        assertEquals("v1.2.0", parsed.tagName)
+        assertEquals("1.2.0", parsed.versionName)
+        assertEquals("Auralis v1.2.0", parsed.title)
+        assertFalse(parsed.bodyMarkdown.startsWith("\uFEFF"))
+        assertTrue(parsed.bodyMarkdown.contains("新增检查更新功能"))
+        assertEquals("Auralis-v1.2.0.apk", parsed.apkAssetName)
+        assertEquals(19500000L, parsed.apkSizeBytes)
+    }
 }
 
 

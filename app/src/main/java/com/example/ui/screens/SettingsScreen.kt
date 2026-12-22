@@ -19,37 +19,53 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +88,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.fonts.CachedGoogleFontInfo
 import com.example.data.fonts.DownloadableFontSpec
+import com.example.data.fonts.FontCatalog
+import com.example.data.update.AppUpdateState
+import com.example.data.update.RemoteReleaseInfo
+import com.example.data.update.UpdateDownloadChannel
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
 import com.example.model.AppVersionInfo
@@ -91,6 +111,7 @@ import com.example.model.ScanFilterConfig
 import com.example.model.UiCustomizationConfig
 import com.example.model.UiPreset
 import com.example.model.lyricFontScaleLabel
+import com.example.ui.components.MarkdownText
 import com.example.ui.theme.EmeraldLossless
 import com.example.ui.theme.RubyAccent
 import com.example.ui.theme.adaptiveGoldColor
@@ -152,16 +173,32 @@ fun SettingsScreen(
     pendingBackupImport: PendingSettingsBackupImportPreview? = null,
     onConfirmImportSettingsBackup: (restoreApiKey: Boolean) -> Unit = {},
     onDismissImportSettingsBackup: () -> Unit = {},
+    appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    selectedUpdateChannel: UpdateDownloadChannel = UpdateDownloadChannel.GH_PROXY_ONE,
+    onCheckForUpdates: () -> Unit = {},
+    onSelectUpdateChannel: (UpdateDownloadChannel) -> Unit = {},
+    onDownloadUpdate: (RemoteReleaseInfo) -> Unit = {},
+    onInstallUpdate: (java.io.File) -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {},
     contentBottomPadding: Int,
     subPageBottomPadding: Int = contentBottomPadding
 ) {
     var showReleaseNotesSheet by remember { mutableStateOf(false) }
+    var showAppUpdateSheet by remember { mutableStateOf(false) }
     var showVisualEnhanceConfirmDialog by remember { mutableStateOf(false) }
+
+    val openAppUpdateSheet: () -> Unit = {
+        showAppUpdateSheet = true
+        if (appUpdateState is AppUpdateState.Idle || appUpdateState is AppUpdateState.Error) {
+            onCheckForUpdates()
+        }
+    }
 
     BackHandler(enabled = activeSection != SettingsSection.HUB) {
         val backTarget = when (activeSection) {
-            SettingsSection.UI_CUSTOMIZATION_PLAYER,
-            SettingsSection.UI_CUSTOMIZATION_LIBRARY -> SettingsSection.UI_CUSTOMIZATION
+            SettingsSection.UI_CUSTOMIZATION_NP_HEADER,
+            SettingsSection.UI_CUSTOMIZATION_NP_PILLS,
+            SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS -> SettingsSection.UI_CUSTOMIZATION
             else -> SettingsSection.HUB
         }
         onSelectSection(backTarget)
@@ -171,8 +208,11 @@ fun SettingsScreen(
         targetState = activeSection,
         transitionSpec = {
             val isReturningToHub = targetState == SettingsSection.HUB
-            val isReturningToUiHub = targetState == SettingsSection.UI_CUSTOMIZATION &&
-                (initialState == SettingsSection.UI_CUSTOMIZATION_PLAYER || initialState == SettingsSection.UI_CUSTOMIZATION_LIBRARY)
+            val isReturningToUiHub = targetState == SettingsSection.UI_CUSTOMIZATION && (
+                initialState == SettingsSection.UI_CUSTOMIZATION_NP_HEADER ||
+                    initialState == SettingsSection.UI_CUSTOMIZATION_NP_PILLS ||
+                    initialState == SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS
+                )
             if (isReturningToHub || isReturningToUiHub) {
                 (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(200))) togetherWith
                     (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)))
@@ -206,6 +246,8 @@ fun SettingsScreen(
                 onOpenDuplicateManager = onOpenDuplicateManager,
                 onNavigateSection = onSelectSection,
                 onOpenReleaseNotes = { showReleaseNotesSheet = true },
+                appUpdateState = appUpdateState,
+                onOpenUpdateChecker = openAppUpdateSheet,
                 contentBottomPadding = contentBottomPadding
             )
 
@@ -256,20 +298,17 @@ fun SettingsScreen(
                 uiCustomization = uiCustomization,
                 onUpdateUiCustomization = onUpdateUiCustomization,
                 onApplyPreset = onApplyUiPreset,
-                onOpenPlayerSubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_PLAYER) },
-                onOpenLibrarySubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_LIBRARY) },
+                onOpenHeaderSubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_NP_HEADER) },
+                onOpenPillsSubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_NP_PILLS) },
+                onOpenControlsSubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS) },
                 onBack = { onSelectSection(SettingsSection.HUB) },
                 contentBottomPadding = subPageBottomPadding
             )
 
-            SettingsSection.UI_CUSTOMIZATION_PLAYER -> UiCustomizationPlayerSubPage(
-                uiCustomization = uiCustomization,
-                onUpdateUiCustomization = onUpdateUiCustomization,
-                onBack = { onSelectSection(SettingsSection.UI_CUSTOMIZATION) },
-                contentBottomPadding = subPageBottomPadding
-            )
-
-            SettingsSection.UI_CUSTOMIZATION_LIBRARY -> UiCustomizationLibrarySubPage(
+            SettingsSection.UI_CUSTOMIZATION_NP_HEADER,
+            SettingsSection.UI_CUSTOMIZATION_NP_PILLS,
+            SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS -> UiCustomizationPlayerSectionSubPage(
+                section = section,
                 uiCustomization = uiCustomization,
                 onUpdateUiCustomization = onUpdateUiCustomization,
                 onBack = { onSelectSection(SettingsSection.UI_CUSTOMIZATION) },
@@ -370,7 +409,31 @@ fun SettingsScreen(
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
-            ReleaseNotesSheetContent()
+            ReleaseNotesSheetContent(
+                onOpenUpdateChecker = {
+                    showReleaseNotesSheet = false
+                    openAppUpdateSheet()
+                }
+            )
+        }
+    }
+
+    if (showAppUpdateSheet) {
+        val updateSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAppUpdateSheet = false },
+            sheetState = updateSheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            AppUpdateSheetContent(
+                state = appUpdateState,
+                selectedChannel = selectedUpdateChannel,
+                onCheckForUpdates = onCheckForUpdates,
+                onSelectChannel = onSelectUpdateChannel,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallUpdate = onInstallUpdate,
+                onOpenExternalUrl = onOpenExternalUrl
+            )
         }
     }
 }
@@ -397,6 +460,8 @@ private fun SettingsHubContent(
     onOpenDuplicateManager: () -> Unit,
     onNavigateSection: (SettingsSection) -> Unit,
     onOpenReleaseNotes: () -> Unit,
+    appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    onOpenUpdateChecker: () -> Unit = {},
     contentBottomPadding: Int
 ) {
     val goldAccent = adaptiveGoldColor()
@@ -735,6 +800,35 @@ private fun SettingsHubContent(
                     onClick = { onNavigateSection(SettingsSection.BACKUP_SYSTEM) },
                     testTag = "settings_nav_backup_system"
                 )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+                val updateRowSummary = when (appUpdateState) {
+                    is AppUpdateState.Checking -> "正在连接 GitHub 获取最新发布与公告..."
+                    is AppUpdateState.UpdateAvailable -> "发现新版本 v${appUpdateState.latestRelease.versionName} · 点击查看公告并下载"
+                    is AppUpdateState.UpToDate -> "已是最新版本 (v${appUpdateState.currentVersion}) · 查看最新公告与镜像下载"
+                    is AppUpdateState.Downloading -> "正在下载更新 ${(appUpdateState.fraction * 100).toInt()}%"
+                    is AppUpdateState.ReadyToInstall -> "安装包已就绪 (v${appUpdateState.release.versionName}) · 点击安装"
+                    is AppUpdateState.Error -> "检查异常，点击重试或切换镜像渠道"
+                    AppUpdateState.Idle -> "当前 v${AppVersionInfo.CURRENT_VERSION} · 获取 GitHub 最新版本号、公告与加速下载"
+                }
+                val updateRowBadge = when (appUpdateState) {
+                    is AppUpdateState.UpdateAvailable -> "有新版本"
+                    is AppUpdateState.ReadyToInstall -> "待安装"
+                    else -> null
+                }
+                SettingsCategoryRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    iconTint = EmeraldLossless,
+                    title = "检查更新与公告",
+                    summary = updateRowSummary,
+                    badge = updateRowBadge,
+                    badgeColor = RubyAccent,
+                    onClick = onOpenUpdateChecker,
+                    testTag = "settings_nav_check_update"
+                )
             }
         }
 
@@ -935,7 +1029,9 @@ private fun QuickActionCard(
 }
 
 @Composable
-private fun ReleaseNotesSheetContent() {
+private fun ReleaseNotesSheetContent(
+    onOpenUpdateChecker: () -> Unit = {}
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -944,17 +1040,32 @@ private fun ReleaseNotesSheetContent() {
             .padding(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column {
-            Text(
-                text = "${AppVersionInfo.APP_DISPLAY_NAME} 版本更新日志",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "当前 v${AppVersionInfo.CURRENT_VERSION} · ${AppVersionInfo.APK_COMPAT_LABEL}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${AppVersionInfo.APP_DISPLAY_NAME} 版本更新日志",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "当前 v${AppVersionInfo.CURRENT_VERSION} · ${AppVersionInfo.APK_COMPAT_LABEL}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onOpenUpdateChecker) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("检查更新")
+            }
         }
 
         LazyColumn(
@@ -1115,6 +1226,439 @@ private fun ReleaseNotesSheetContent() {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateSheetContent(
+    state: AppUpdateState,
+    selectedChannel: UpdateDownloadChannel,
+    onCheckForUpdates: () -> Unit,
+    onSelectChannel: (UpdateDownloadChannel) -> Unit,
+    onDownloadUpdate: (RemoteReleaseInfo) -> Unit,
+    onInstallUpdate: (java.io.File) -> Unit,
+    onOpenExternalUrl: (String) -> Unit
+) {
+    var channelMenuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "检查更新与公告",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "仓库 muge-heng/auralis-player · 本地 v${AppVersionInfo.CURRENT_VERSION}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                onClick = onCheckForUpdates,
+                enabled = state !is AppUpdateState.Checking && state !is AppUpdateState.Downloading
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "重新检查更新",
+                    tint = RubyAccent
+                )
+            }
+        }
+
+        when (state) {
+            AppUpdateState.Idle,
+            AppUpdateState.Checking -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                        .padding(vertical = 28.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = RubyAccent,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Text(
+                        text = "正在从 GitHub Releases 获取最新版本与公告...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            is AppUpdateState.Error -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(RubyAccent.copy(alpha = 0.08f))
+                        .border(0.75.dp, RubyAccent.copy(alpha = 0.38f), RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = RubyAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "无法获取更新信息",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = RubyAccent
+                        )
+                    }
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onCheckForUpdates,
+                            colors = ButtonDefaults.buttonColors(containerColor = RubyAccent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("重新检查")
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenExternalUrl("https://github.com/muge-heng/auralis-player/releases") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("浏览器查看")
+                        }
+                    }
+                }
+            }
+
+            is AppUpdateState.UpToDate,
+            is AppUpdateState.UpdateAvailable,
+            is AppUpdateState.Downloading,
+            is AppUpdateState.ReadyToInstall -> {
+                val release = when (state) {
+                    is AppUpdateState.UpToDate -> state.latestRelease
+                    is AppUpdateState.UpdateAvailable -> state.latestRelease
+                    is AppUpdateState.Downloading -> state.release
+                    is AppUpdateState.ReadyToInstall -> state.release
+                    else -> error("unreachable")
+                }
+                val isNewVersion = state is AppUpdateState.UpdateAvailable
+                val statusLabel = when (state) {
+                    is AppUpdateState.UpdateAvailable -> "发现新版本 v${release.versionName}"
+                    is AppUpdateState.UpToDate -> "当前已是最新 (远端最新 v${release.versionName})"
+                    is AppUpdateState.Downloading -> "正在下载 v${release.versionName}"
+                    is AppUpdateState.ReadyToInstall -> "安装包已准备就绪 v${release.versionName}"
+                    else -> ""
+                }
+                val statusAccent = if (isNewVersion) RubyAccent else EmeraldLossless
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(0.75.dp, statusAccent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isNewVersion) Icons.Rounded.NewReleases else Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = statusAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = statusAccent
+                            )
+                        }
+                        if (release.publishedAt.length >= 10) {
+                            Text(
+                                text = release.publishedAt.take(10),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = release.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    val assetMeta = buildString {
+                        release.apkAssetName?.let { append(it) }
+                        if (release.apkSizeBytes > 0L) {
+                            if (isNotEmpty()) append(" · ")
+                            append(FontCatalog.formatByteSize(release.apkSizeBytes))
+                        }
+                    }
+                    if (assetMeta.isNotBlank()) {
+                        Text(
+                            text = assetMeta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    Text(
+                        text = "更新公告",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
+                            .padding(10.dp)
+                    ) {
+                        MarkdownText(
+                            markdown = release.bodyMarkdown.ifBlank { "该版本暂未附带文字更新公告，可在浏览器中查看发布详情。" },
+                            onOpenUrl = onOpenExternalUrl
+                        )
+                    }
+                }
+
+                // Channel selector dropdown
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .clickable(enabled = state !is AppUpdateState.Downloading) {
+                                channelMenuExpanded = true
+                            }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "下载渠道：${selectedChannel.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = selectedChannel.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "选择下载渠道",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = channelMenuExpanded,
+                        onDismissRequest = { channelMenuExpanded = false }
+                    ) {
+                        UpdateDownloadChannel.entries.forEach { channel ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = channel.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (channel == selectedChannel) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                        Text(
+                                            text = channel.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    if (channel == selectedChannel) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = RubyAccent
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    channelMenuExpanded = false
+                                    onSelectChannel(channel)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                when (state) {
+                    is AppUpdateState.Downloading -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { state.fraction.coerceIn(0f, 1f) },
+                                color = RubyAccent,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val totalLabel = if (state.totalBytes > 0L) FontCatalog.formatByteSize(state.totalBytes) else "未知大小"
+                            Text(
+                                text = "${(state.fraction * 100).toInt()}% · ${FontCatalog.formatByteSize(state.downloadedBytes)} / $totalLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    is AppUpdateState.ReadyToInstall -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { onInstallUpdate(state.apkFile) },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldLossless),
+                                modifier = Modifier.weight(1.4f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("安装 v${release.versionName}")
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenExternalUrl(release.htmlUrl) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("发布页")
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val primaryLabel = when {
+                            selectedChannel == UpdateDownloadChannel.EXTERNAL_BROWSER -> "外部浏览器打开"
+                            state is AppUpdateState.UpdateAvailable -> "拉取更新 v${release.versionName}"
+                            else -> "下载此版本 APK"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = { onDownloadUpdate(release) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isNewVersion) RubyAccent else MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier.weight(1.4f)
+                            ) {
+                                Icon(
+                                    imageVector = if (selectedChannel == UpdateDownloadChannel.EXTERNAL_BROWSER) {
+                                        Icons.Rounded.OpenInNew
+                                    } else {
+                                        Icons.Rounded.Download
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(primaryLabel)
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenExternalUrl(release.htmlUrl) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("发布页")
                             }
                         }
                     }

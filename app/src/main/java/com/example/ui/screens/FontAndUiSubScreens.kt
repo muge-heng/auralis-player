@@ -92,6 +92,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1118,8 +1120,9 @@ internal fun UiCustomizationSettingsSubPage(
     uiCustomization: UiCustomizationConfig,
     onUpdateUiCustomization: (UiCustomizationConfig) -> Unit,
     onApplyPreset: (UiPreset) -> Unit,
-    onOpenPlayerSubPage: () -> Unit,
-    onOpenLibrarySubPage: () -> Unit,
+    onOpenHeaderSubPage: () -> Unit,
+    onOpenPillsSubPage: () -> Unit,
+    onOpenControlsSubPage: () -> Unit,
     onBack: () -> Unit,
     contentBottomPadding: Int
 ) {
@@ -1127,15 +1130,21 @@ internal fun UiCustomizationSettingsSubPage(
     val goldAccent = adaptiveGoldColor()
     var previewSpec by remember { mutableStateOf<UiTogglePreviewSpec?>(null) }
 
-    val playerVisibleCount = listOf(
+    val headerVisibleCount = listOf(
         uiCustomization.showNpAlbumHeader,
         uiCustomization.effectiveShowNpTopAi,
         uiCustomization.showNpCoverGlow,
-        uiCustomization.showNpLyricPreviewPill,
+        uiCustomization.showNpLyricPreviewPill
+    ).count { it }
+
+    val pillsVisibleCount = listOf(
         uiCustomization.showNpQualityBadge,
         uiCustomization.showNpSpeedPill,
         uiCustomization.showNpAbLoopPill,
-        uiCustomization.showNpSleepTimerPill,
+        uiCustomization.showNpSleepTimerPill
+    ).count { it }
+
+    val controlsVisibleCount = listOf(
         uiCustomization.showNpScrubberTime,
         uiCustomization.showNpShuffleButton,
         uiCustomization.showNpRepeatButton,
@@ -1144,6 +1153,8 @@ internal fun UiCustomizationSettingsSubPage(
         uiCustomization.effectiveShowNpDeckAi,
         uiCustomization.showNpDeckQueueButton
     ).count { it }
+
+    val playerVisibleCount = headerVisibleCount + pillsVisibleCount + controlsVisibleCount
 
     val libVisibleCount = listOf(
         uiCustomization.showMiniPlayerQualityBadge,
@@ -1163,7 +1174,7 @@ internal fun UiCustomizationSettingsSubPage(
         item {
             SettingsSubPageHeader(
                 title = SettingsSection.UI_CUSTOMIZATION.title,
-                subtitle = "一键预设、AI 入口显隐与播放页 / 主界面分级精简",
+                subtitle = SettingsSection.UI_CUSTOMIZATION.subtitle,
                 onBack = onBack
             )
         }
@@ -1183,7 +1194,7 @@ internal fun UiCustomizationSettingsSubPage(
             SettingsCard(
                 icon = Icons.Rounded.Tune,
                 title = "一键预设方案",
-                subtitle = "快速切换整套界面精简程度，再按需进入下方三级页面微调"
+                subtitle = "快速切换整套界面精简程度，再按需微调各分项"
             ) {
                 val presets = listOf(
                     UiPreset.FLAGSHIP,
@@ -1243,7 +1254,7 @@ internal fun UiCustomizationSettingsSubPage(
             SettingsCard(
                 icon = Icons.Rounded.VisibilityOff,
                 title = "AI 功能显隐",
-                subtitle = "总控可一键移除全部 AI 入口；未关闭时也可在此或「播放页自定义」单独调整"
+                subtitle = "总控可一键移除全部 AI 入口；未关闭时也可在此或播放页分项中单独调整"
             ) {
                 UiCustomToggleRow(
                     title = "隐藏所有 AI 功能",
@@ -1270,7 +1281,7 @@ internal fun UiCustomizationSettingsSubPage(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
                 UiCustomToggleRow(
                     title = "播放页顶部 AI 快捷图标",
-                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "右上角圆形 AI 导赏按钮（与播放页自定义同步）",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "右上角圆形 AI 导赏按钮（与播放页分项同步）",
                     checked = uiCustomization.showNpTopAiButton,
                     enabled = !uiCustomization.hideAllAiFeatures,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
@@ -1278,7 +1289,7 @@ internal fun UiCustomizationSettingsSubPage(
                 )
                 UiCustomToggleRow(
                     title = "播放页底栏 AI 图标",
-                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "播放页最底行 AI 入口（与播放页自定义同步）",
+                    subtitle = if (uiCustomization.hideAllAiFeatures) "受总控开关限制，已隐藏" else "播放页最底行 AI 入口（与播放页分项同步）",
                     checked = uiCustomization.showNpDeckAiButton,
                     enabled = !uiCustomization.hideAllAiFeatures,
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
@@ -1287,7 +1298,32 @@ internal fun UiCustomizationSettingsSubPage(
             }
         }
 
-        // Clean Level-3 Navigation Cards with accurate, domain-matched titles
+        // Main screen & list compact card right inline (avoids an unnecessary 2-item sub-page)
+        item {
+            SettingsCard(
+                icon = Icons.Rounded.LibraryMusic,
+                title = "主界面与列表细节",
+                subtitle = "精简底栏迷你播放条角标与曲库格式筛选芯片"
+            ) {
+                UiCustomToggleRow(
+                    title = "MiniPlayer 音质角标",
+                    subtitle = "在底栏迷你播放条标题旁显示 FLAC / HI-RES 标签",
+                    checked = uiCustomization.showMiniPlayerQualityBadge,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showMiniPlayerQualityBadge = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("MiniPlayer 音质角标", "观察迷你播放条标题右侧格式徽章的显示与收起动画。", UiPreviewKind.MINI_BADGE) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                UiCustomToggleRow(
+                    title = "曲库格式筛选芯片栏",
+                    subtitle = "隐藏「全部格式 / 无损 / Hi-Res / 流行压缩」筛选行",
+                    checked = uiCustomization.showLibraryFormatChips,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showLibraryFormatChips = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("曲库格式筛选芯片栏", "观察筛选条收起后下方曲目列表上移露出更多空间的效果。", UiPreviewKind.LIB_CHIPS) }
+                )
+            }
+        }
+
+        // Balanced 3-category Level-3 player customization navigation
         item {
             Column(
                 modifier = Modifier
@@ -1299,11 +1335,11 @@ internal fun UiCustomizationSettingsSubPage(
                 UiLevel3NavRow(
                     icon = Icons.Rounded.Layers,
                     iconTint = RubyAccent,
-                    title = SettingsSection.UI_CUSTOMIZATION_PLAYER.title,
-                    subtitle = "顶部信息、封面氛围、工具胶囊、播控键与底栏图标（含动态示意）",
-                    badge = "$playerVisibleCount/15 显示",
-                    onClick = onOpenPlayerSubPage,
-                    testTag = "ui_nav_player_elements"
+                    title = SettingsSection.UI_CUSTOMIZATION_NP_HEADER.title,
+                    subtitle = SettingsSection.UI_CUSTOMIZATION_NP_HEADER.subtitle,
+                    badge = "$headerVisibleCount/4 显示",
+                    onClick = onOpenHeaderSubPage,
+                    testTag = "ui_nav_player_header"
                 )
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -1311,13 +1347,27 @@ internal fun UiCustomizationSettingsSubPage(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 UiLevel3NavRow(
-                    icon = Icons.Rounded.LibraryMusic,
+                    icon = Icons.Rounded.Tune,
                     iconTint = goldAccent,
-                    title = SettingsSection.UI_CUSTOMIZATION_LIBRARY.title,
-                    subtitle = "曲库格式筛选芯片栏与迷你播放条音质角标（含动态示意）",
-                    badge = "$libVisibleCount/2 显示",
-                    onClick = onOpenLibrarySubPage,
-                    testTag = "ui_nav_library_elements"
+                    title = SettingsSection.UI_CUSTOMIZATION_NP_PILLS.title,
+                    subtitle = SettingsSection.UI_CUSTOMIZATION_NP_PILLS.subtitle,
+                    badge = "$pillsVisibleCount/4 显示",
+                    onClick = onOpenPillsSubPage,
+                    testTag = "ui_nav_player_pills"
+                )
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    thickness = 0.6.dp,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                UiLevel3NavRow(
+                    icon = Icons.Rounded.PlayArrow,
+                    iconTint = EmeraldLossless,
+                    title = SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS.title,
+                    subtitle = SettingsSection.UI_CUSTOMIZATION_NP_CONTROLS.subtitle,
+                    badge = "$controlsVisibleCount/7 显示",
+                    onClick = onOpenControlsSubPage,
+                    testTag = "ui_nav_player_controls"
                 )
             }
         }
@@ -1350,13 +1400,37 @@ internal fun UiCustomizationSettingsSubPage(
 }
 
 @Composable
-internal fun UiCustomizationPlayerSubPage(
+internal fun UiCustomizationPlayerSectionSubPage(
+    section: SettingsSection,
     uiCustomization: UiCustomizationConfig,
     onUpdateUiCustomization: (UiCustomizationConfig) -> Unit,
     onBack: () -> Unit,
     contentBottomPadding: Int
 ) {
     var previewSpec by remember { mutableStateOf<UiTogglePreviewSpec?>(null) }
+
+    val playerVisibleCount = listOf(
+        uiCustomization.showNpAlbumHeader,
+        uiCustomization.effectiveShowNpTopAi,
+        uiCustomization.showNpCoverGlow,
+        uiCustomization.showNpLyricPreviewPill,
+        uiCustomization.showNpQualityBadge,
+        uiCustomization.showNpSpeedPill,
+        uiCustomization.showNpAbLoopPill,
+        uiCustomization.showNpSleepTimerPill,
+        uiCustomization.showNpScrubberTime,
+        uiCustomization.showNpShuffleButton,
+        uiCustomization.showNpRepeatButton,
+        uiCustomization.showNpDeckLyricsButton,
+        uiCustomization.showNpDeckEqButton,
+        uiCustomization.effectiveShowNpDeckAi,
+        uiCustomization.showNpDeckQueueButton
+    ).count { it }
+
+    val libVisibleCount = listOf(
+        uiCustomization.showMiniPlayerQualityBadge,
+        uiCustomization.showLibraryFormatChips
+    ).count { it }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1370,7 +1444,7 @@ internal fun UiCustomizationPlayerSubPage(
     ) {
         item {
             SettingsSubPageHeader(
-                title = SettingsSection.UI_CUSTOMIZATION_PLAYER.title,
+                title = section.title,
                 subtitle = "点击每一项右侧的「?」可播放动态效果示意",
                 onBack = onBack
             )
@@ -1380,224 +1454,147 @@ internal fun UiCustomizationPlayerSubPage(
             NowPlayingMiniWireframeCard(
                 config = uiCustomization,
                 presetLabel = uiCustomization.matchingPreset().label,
-                playerVisibleCount = listOf(
-                    uiCustomization.showNpAlbumHeader,
-                    uiCustomization.effectiveShowNpTopAi,
-                    uiCustomization.showNpCoverGlow,
-                    uiCustomization.showNpLyricPreviewPill,
-                    uiCustomization.showNpQualityBadge,
-                    uiCustomization.showNpSpeedPill,
-                    uiCustomization.showNpAbLoopPill,
-                    uiCustomization.showNpSleepTimerPill,
-                    uiCustomization.showNpScrubberTime,
-                    uiCustomization.showNpShuffleButton,
-                    uiCustomization.showNpRepeatButton,
-                    uiCustomization.showNpDeckLyricsButton,
-                    uiCustomization.showNpDeckEqButton,
-                    uiCustomization.effectiveShowNpDeckAi,
-                    uiCustomization.showNpDeckQueueButton
-                ).count { it },
-                libVisibleCount = listOf(
-                    uiCustomization.showMiniPlayerQualityBadge,
-                    uiCustomization.showLibraryFormatChips
-                ).count { it }
+                playerVisibleCount = playerVisibleCount,
+                libVisibleCount = libVisibleCount
             )
         }
 
-        item {
-            SettingsCard(
-                icon = Icons.Rounded.Layers,
-                title = "顶部与封面氛围",
-                subtitle = "控制播放页上半部分的专辑标题、顶部 AI、光晕与歌词预览"
-            ) {
-                UiCustomToggleRow(
-                    title = "顶部专辑名与规格副标",
-                    subtitle = "收起后顶部留白更纯净，突出大图封面",
-                    checked = uiCustomization.showNpAlbumHeader,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAlbumHeader = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部专辑名与规格副标", "观察顶部栏标题文字淡出后的留白变化。", UiPreviewKind.ALBUM_HEADER) }
-                )
-                UiCustomToggleRow(
-                    title = "顶部 AI 快捷图标",
-                    subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页右上角圆形 AI 导赏按钮（与上级同步）",
-                    checked = uiCustomization.showNpTopAiButton,
-                    enabled = !uiCustomization.hideAllAiFeatures,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部 AI 快捷图标", "观察播放页右上角圆形 AI 入口显示与隐藏效果。", UiPreviewKind.TOP_AI) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
-                UiCustomToggleRow(
-                    title = "专辑封面动态氛围光晕",
-                    subtitle = "控制封面背后随主题色呼吸的柔和光晕",
-                    checked = uiCustomization.showNpCoverGlow,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpCoverGlow = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("专辑封面动态氛围光晕", "观察封面背后氛围光环与边缘光线的明暗变化。", UiPreviewKind.COVER_GLOW) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
-                UiCustomToggleRow(
-                    title = "封面下方单行歌词预览胶囊",
-                    subtitle = "轻触胶囊仍可进入逐字歌词舞台",
-                    checked = uiCustomization.showNpLyricPreviewPill,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpLyricPreviewPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("单行歌词预览胶囊", "观察封面下方歌词胶囊出现与收起的过程。", UiPreviewKind.LYRIC_PREVIEW_PILL) }
-                )
+        when (section) {
+            SettingsSection.UI_CUSTOMIZATION_NP_HEADER -> item {
+                SettingsCard(
+                    icon = Icons.Rounded.Layers,
+                    title = "顶部与封面氛围",
+                    subtitle = "控制播放页上半部分的专辑标题、顶部 AI、光晕与歌词预览"
+                ) {
+                    UiCustomToggleRow(
+                        title = "顶部专辑名与规格副标",
+                        subtitle = "收起后顶部留白更纯净，突出大图封面",
+                        checked = uiCustomization.showNpAlbumHeader,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAlbumHeader = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部专辑名与规格副标", "观察顶部栏标题文字淡出后的留白变化。", UiPreviewKind.ALBUM_HEADER) }
+                    )
+                    UiCustomToggleRow(
+                        title = "顶部 AI 快捷图标",
+                        subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页右上角圆形 AI 导赏按钮（与上级同步）",
+                        checked = uiCustomization.showNpTopAiButton,
+                        enabled = !uiCustomization.hideAllAiFeatures,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpTopAiButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("顶部 AI 快捷图标", "观察播放页右上角圆形 AI 入口显示与隐藏效果。", UiPreviewKind.TOP_AI) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                    UiCustomToggleRow(
+                        title = "专辑封面动态氛围光晕",
+                        subtitle = "控制封面背后随主题色呼吸的柔和光晕",
+                        checked = uiCustomization.showNpCoverGlow,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpCoverGlow = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("专辑封面动态氛围光晕", "观察封面背后氛围光环与边缘光线的明暗变化。", UiPreviewKind.COVER_GLOW) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                    UiCustomToggleRow(
+                        title = "封面下方单行歌词预览胶囊",
+                        subtitle = "轻触胶囊仍可进入逐字歌词舞台",
+                        checked = uiCustomization.showNpLyricPreviewPill,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpLyricPreviewPill = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("单行歌词预览胶囊", "观察封面下方歌词胶囊出现与收起的过程。", UiPreviewKind.LYRIC_PREVIEW_PILL) }
+                    )
+                }
             }
-        }
 
-        item {
-            SettingsCard(
-                icon = Icons.Rounded.Tune,
-                title = "规格与声学工具胶囊",
-                subtitle = "歌名下方的一排快捷功能胶囊"
-            ) {
-                UiCustomToggleRow(
-                    title = "音质规格徽章",
-                    subtitle = "显示 HI-RES FLAC / LOSSLESS / MP3 等标识",
-                    checked = uiCustomization.showNpQualityBadge,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpQualityBadge = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("音质规格徽章", "观察 HI-RES 徽章从工具胶囊栏移出后的重排动画。", UiPreviewKind.QUALITY_BADGE) }
-                )
-                UiCustomToggleRow(
-                    title = "倍速胶囊 (1.0x)",
-                    subtitle = "隐藏后仍可在设置或音频控制中调整",
-                    checked = uiCustomization.showNpSpeedPill,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSpeedPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("倍速胶囊", "观察「1.0x」胶囊收起后相邻胶囊的自然合拢。", UiPreviewKind.SPEED_PILL) }
-                )
-                UiCustomToggleRow(
-                    title = "A-B 复读胶囊",
-                    subtitle = "控制区间循环学习工具按钮",
-                    checked = uiCustomization.showNpAbLoopPill,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAbLoopPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("A-B 复读胶囊", "观察「A-B 复读」胶囊隐藏时其余胶囊平滑重排（非替换成定时）。", UiPreviewKind.AB_LOOP_PILL) }
-                )
-                UiCustomToggleRow(
-                    title = "睡眠定时胶囊",
-                    subtitle = "控制定时关闭播放入口按钮",
-                    checked = uiCustomization.showNpSleepTimerPill,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSleepTimerPill = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("睡眠定时胶囊", "观察歌名下方「定时」胶囊显隐动画。", UiPreviewKind.SLEEP_TIMER_PILL) }
-                )
+            SettingsSection.UI_CUSTOMIZATION_NP_PILLS -> item {
+                SettingsCard(
+                    icon = Icons.Rounded.Tune,
+                    title = "规格与声学工具胶囊",
+                    subtitle = "歌名下方的一排快捷功能胶囊"
+                ) {
+                    UiCustomToggleRow(
+                        title = "音质规格徽章",
+                        subtitle = "显示 HI-RES FLAC / LOSSLESS / MP3 等标识",
+                        checked = uiCustomization.showNpQualityBadge,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpQualityBadge = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("音质规格徽章", "观察 HI-RES 徽章从工具胶囊栏移出后的重排动画。", UiPreviewKind.QUALITY_BADGE) }
+                    )
+                    UiCustomToggleRow(
+                        title = "倍速胶囊 (1.0x)",
+                        subtitle = "隐藏后仍可在设置或音频控制中调整",
+                        checked = uiCustomization.showNpSpeedPill,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSpeedPill = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("倍速胶囊", "观察「1.0x」胶囊收起后相邻胶囊的自然合拢。", UiPreviewKind.SPEED_PILL) }
+                    )
+                    UiCustomToggleRow(
+                        title = "A-B 复读胶囊",
+                        subtitle = "控制区间循环学习工具按钮",
+                        checked = uiCustomization.showNpAbLoopPill,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpAbLoopPill = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("A-B 复读胶囊", "观察「A-B 复读」胶囊隐藏时其余胶囊平滑重排。", UiPreviewKind.AB_LOOP_PILL) }
+                    )
+                    UiCustomToggleRow(
+                        title = "睡眠定时胶囊",
+                        subtitle = "控制定时关闭播放入口按钮",
+                        checked = uiCustomization.showNpSleepTimerPill,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpSleepTimerPill = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("睡眠定时胶囊", "观察歌名下方「定时」胶囊显隐动画。", UiPreviewKind.SLEEP_TIMER_PILL) }
+                    )
+                }
             }
-        }
 
-        item {
-            SettingsCard(
-                icon = Icons.Rounded.PlayArrow,
-                title = "底部播控与功能栏",
-                subtitle = "进度时间、随机/循环与最底部功能图标（含底栏 AI 开关）"
-            ) {
-                UiCustomToggleRow(
-                    title = "进度条两侧时间数字",
-                    subtitle = "关闭后只保留极简光轨进度条",
-                    checked = uiCustomization.showNpScrubberTime,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpScrubberTime = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("进度条两侧时间数字", "观察 0:36 / -3:54 时间刻度显示与收起动画。", UiPreviewKind.SCRUBBER_TIME) }
-                )
-                UiCustomToggleRow(
-                    title = "随机播放按钮",
-                    subtitle = "主播控区左侧随机开关",
-                    checked = uiCustomization.showNpShuffleButton,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpShuffleButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("随机播放按钮", "观察主播控区左侧随机键渐隐效果。", UiPreviewKind.SHUFFLE_BTN) }
-                )
-                UiCustomToggleRow(
-                    title = "循环模式按钮",
-                    subtitle = "主播控区右侧列表/单曲循环开关",
-                    checked = uiCustomization.showNpRepeatButton,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpRepeatButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("循环模式按钮", "观察主播控区右侧循环模式键渐隐效果。", UiPreviewKind.REPEAT_BTN) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
-                UiCustomToggleRow(
-                    title = "底栏歌词按钮",
-                    subtitle = "播放页最底行逐字歌词入口",
-                    checked = uiCustomization.showNpDeckLyricsButton,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckLyricsButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏歌词按钮", "观察其余可见图标平滑居中重排动画。", UiPreviewKind.DECK_LYRICS) }
-                )
-                UiCustomToggleRow(
-                    title = "底栏均衡器按钮",
-                    subtitle = "播放页最底行 10 段 EQ 入口",
-                    checked = uiCustomization.showNpDeckEqButton,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckEqButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏均衡器按钮", "隐藏后仍可从工坊主页打开硬件均衡器。", UiPreviewKind.DECK_EQ) }
-                )
-                UiCustomToggleRow(
-                    title = "底栏 AI 图标",
-                    subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页最底行 AI 入口（与界面自定义主页同步）",
-                    checked = uiCustomization.showNpDeckAiButton,
-                    enabled = !uiCustomization.hideAllAiFeatures,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏 AI 图标", "观察隐藏底栏 AI 图标后 4 栏转为 3 栏居中效果。", UiPreviewKind.DECK_AI) }
-                )
-                UiCustomToggleRow(
-                    title = "底栏队列按钮",
-                    subtitle = "播放页最底行播放列表入口",
-                    checked = uiCustomization.showNpDeckQueueButton,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckQueueButton = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏队列按钮", "观察最底部队列入口显示与收起动画。", UiPreviewKind.DECK_QUEUE) }
-                )
-            }
-        }
-    }
-
-    previewSpec?.let { spec ->
-        UiToggleVisualPreviewDialog(
-            spec = spec,
-            onDismiss = { previewSpec = null }
-        )
-    }
-}
-
-@Composable
-internal fun UiCustomizationLibrarySubPage(
-    uiCustomization: UiCustomizationConfig,
-    onUpdateUiCustomization: (UiCustomizationConfig) -> Unit,
-    onBack: () -> Unit,
-    contentBottomPadding: Int
-) {
-    var previewSpec by remember { mutableStateOf<UiTogglePreviewSpec?>(null) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = 16.dp,
-            bottom = (contentBottomPadding + 28).dp,
-            start = 16.dp,
-            end = 16.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            SettingsSubPageHeader(
-                title = SettingsSection.UI_CUSTOMIZATION_LIBRARY.title,
-                subtitle = "精简主界面曲库筛选条与底栏迷你播放条细节",
-                onBack = onBack
-            )
-        }
-
-        item {
-            SettingsCard(
-                icon = Icons.Rounded.LibraryMusic,
-                title = "曲库与迷你播放条",
-                subtitle = "降低日常列表与底栏视觉密度，露出更多曲目内容"
-            ) {
-                UiCustomToggleRow(
-                    title = "MiniPlayer 音质角标",
-                    subtitle = "在底栏迷你播放条标题旁显示 FLAC / HI-RES 标签",
-                    checked = uiCustomization.showMiniPlayerQualityBadge,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showMiniPlayerQualityBadge = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("MiniPlayer 音质角标", "观察迷你播放条标题右侧格式徽章的显示与收起动画。", UiPreviewKind.MINI_BADGE) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
-                UiCustomToggleRow(
-                    title = "曲库格式筛选芯片栏",
-                    subtitle = "隐藏「全部格式 / 无损 / Hi-Res / 流行压缩」筛选行",
-                    checked = uiCustomization.showLibraryFormatChips,
-                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showLibraryFormatChips = it)) },
-                    onShowHelp = { previewSpec = UiTogglePreviewSpec("曲库格式筛选芯片栏", "观察筛选条收起后下方曲目列表上移露出更多空间的效果。", UiPreviewKind.LIB_CHIPS) }
-                )
+            else -> item {
+                SettingsCard(
+                    icon = Icons.Rounded.PlayArrow,
+                    title = "底部播控与功能栏",
+                    subtitle = "进度时间、随机/循环与最底部功能图标（含底栏 AI 开关）"
+                ) {
+                    UiCustomToggleRow(
+                        title = "进度条两侧时间数字",
+                        subtitle = "关闭后只保留极简光轨进度条",
+                        checked = uiCustomization.showNpScrubberTime,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpScrubberTime = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("进度条两侧时间数字", "观察 0:36 / -3:54 时间刻度显示与收起动画。", UiPreviewKind.SCRUBBER_TIME) }
+                    )
+                    UiCustomToggleRow(
+                        title = "随机播放按钮",
+                        subtitle = "主播控区左侧随机开关",
+                        checked = uiCustomization.showNpShuffleButton,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpShuffleButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("随机播放按钮", "观察主播控区左侧随机键渐隐效果。", UiPreviewKind.SHUFFLE_BTN) }
+                    )
+                    UiCustomToggleRow(
+                        title = "循环模式按钮",
+                        subtitle = "主播控区右侧列表/单曲循环开关",
+                        checked = uiCustomization.showNpRepeatButton,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpRepeatButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("循环模式按钮", "观察主播控区右侧循环模式键渐隐效果。", UiPreviewKind.REPEAT_BTN) }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                    UiCustomToggleRow(
+                        title = "底栏歌词按钮",
+                        subtitle = "播放页最底行逐字歌词入口",
+                        checked = uiCustomization.showNpDeckLyricsButton,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckLyricsButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏歌词按钮", "观察其余可见图标平滑居中重排动画。", UiPreviewKind.DECK_LYRICS) }
+                    )
+                    UiCustomToggleRow(
+                        title = "底栏均衡器按钮",
+                        subtitle = "播放页最底行 10 段 EQ 入口",
+                        checked = uiCustomization.showNpDeckEqButton,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckEqButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏均衡器按钮", "隐藏后仍可从工坊主页打开硬件均衡器。", UiPreviewKind.DECK_EQ) }
+                    )
+                    UiCustomToggleRow(
+                        title = "底栏 AI 图标",
+                        subtitle = if (uiCustomization.hideAllAiFeatures) "受全局 AI 隐藏总控限制" else "播放页最底行 AI 入口（与界面自定义主页同步）",
+                        checked = uiCustomization.showNpDeckAiButton,
+                        enabled = !uiCustomization.hideAllAiFeatures,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckAiButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏 AI 图标", "观察隐藏底栏 AI 图标后 4 栏转为 3 栏居中效果。", UiPreviewKind.DECK_AI) }
+                    )
+                    UiCustomToggleRow(
+                        title = "底栏队列按钮",
+                        subtitle = "播放页最底行播放列表入口",
+                        checked = uiCustomization.showNpDeckQueueButton,
+                        onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showNpDeckQueueButton = it)) },
+                        onShowHelp = { previewSpec = UiTogglePreviewSpec("底栏队列按钮", "观察最底部队列入口显示与收起动画。", UiPreviewKind.DECK_QUEUE) }
+                    )
+                }
             }
         }
     }
@@ -1761,7 +1758,7 @@ private fun NowPlayingMiniWireframeCard(
                 ) {
                     Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)))
                     if (config.showNpAlbumHeader) {
-                        Text("24-bit", fontSize = 6.5.sp, color = Color.White.copy(alpha = 0.72f))
+                        WireframeMicroText("24-bit", Color.White.copy(alpha = 0.72f), fontSizeSp = 6.5f)
                     } else {
                         Spacer(modifier = Modifier.width(6.dp))
                     }
@@ -1798,14 +1795,14 @@ private fun NowPlayingMiniWireframeCard(
                 )
 
                 if (config.showNpLyricPreviewPill) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                    ) {
-                        Text("温暖的雪", fontSize = 6.sp, color = Color.White.copy(alpha = 0.75f))
-                    }
+                    WireframeMicroPill(
+                        text = "温暖的雪",
+                        textColor = Color.White.copy(alpha = 0.78f),
+                        bgColor = Color.White.copy(alpha = 0.11f),
+                        fontSizeSp = 6.0f,
+                        horizontalPadDp = 6f,
+                        verticalPadDp = 2f
+                    )
                 }
             }
 
@@ -1816,13 +1813,14 @@ private fun NowPlayingMiniWireframeCard(
             ) {
                 if (config.hasAnyNpUtilityPill) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (config.showNpQualityBadge) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(goldAccent.copy(alpha = 0.22f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("HR", fontSize = 5.5.sp, color = goldAccent) }
-                        if (config.showNpSpeedPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("1x", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
-                        if (config.showNpAbLoopPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("AB", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
-                        if (config.showNpSleepTimerPill) Box(modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp)) { Text("定", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.75f)) }
+                        if (config.showNpQualityBadge) WireframeMicroPill("HR", goldAccent, goldAccent.copy(alpha = 0.22f))
+                        if (config.showNpSpeedPill) WireframeMicroPill("1x", Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.12f))
+                        if (config.showNpAbLoopPill) WireframeMicroPill("AB", Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.12f))
+                        if (config.showNpSleepTimerPill) WireframeMicroPill("定", Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.12f))
                     }
                 }
 
@@ -1832,8 +1830,8 @@ private fun NowPlayingMiniWireframeCard(
                     }
                     if (config.showNpScrubberTime) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("0:36", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.5f))
-                            Text("-3:54", fontSize = 5.5.sp, color = Color.White.copy(alpha = 0.5f))
+                            WireframeMicroText("0:36", Color.White.copy(alpha = 0.55f), fontSizeSp = 5.5f)
+                            WireframeMicroText("-3:54", Color.White.copy(alpha = 0.55f), fontSizeSp = 5.5f)
                         }
                     }
                 }
@@ -1901,6 +1899,45 @@ private fun NowPlayingMiniWireframeCard(
                 color = Color.White.copy(alpha = 0.56f)
             )
         }
+    }
+}
+
+@Composable
+private fun WireframeMicroText(
+    text: String,
+    color: Color,
+    fontSizeSp: Float = 5.5f
+) {
+    Text(
+        text = text,
+        style = TextStyle(
+            fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp + 1.5f).sp,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            color = color
+        ),
+        maxLines = 1,
+        softWrap = false
+    )
+}
+
+@Composable
+private fun WireframeMicroPill(
+    text: String,
+    textColor: Color,
+    bgColor: Color,
+    fontSizeSp: Float = 5.5f,
+    horizontalPadDp: Float = 4.5f,
+    verticalPadDp: Float = 1.5f
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(bgColor)
+            .padding(horizontal = horizontalPadDp.dp, vertical = verticalPadDp.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        WireframeMicroText(text = text, color = textColor, fontSizeSp = fontSizeSp)
     }
 }
 

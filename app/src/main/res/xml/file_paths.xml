@@ -3,4 +3,7 @@
     <cache-path
         name="default_audio_probe"
         path="default_probe/" />
+    <cache-path
+        name="apk_updates"
+        path="apk_updates/" />
 </paths>
