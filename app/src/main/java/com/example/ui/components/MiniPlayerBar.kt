@@ -95,6 +95,7 @@ fun MiniPlayerBar(
     darkTheme: Boolean = true,
     backdropState: LiquidGlassBackdropState? = null,
     visualEffectsEnhanced: Boolean = false,
+    showQualityBadge: Boolean = true,
     artworkAlpha: Float = 1f,
     onArtworkBoundsChanged: (Rect) -> Unit = {},
     onExpand: () -> Unit,
@@ -337,6 +338,7 @@ fun MiniPlayerBar(
                         Spacer(modifier = Modifier.width(12.dp))
                         AnimatedContent(
                             targetState = track,
+                            contentKey = { it.id },
                             transitionSpec = {
                                 val dir = lastSkipDirection
                                 (slideInHorizontally(
@@ -365,7 +367,7 @@ fun MiniPlayerBar(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (activeTrack.isLossless) {
+                                    if (showQualityBadge && activeTrack.isLossless) {
                                         QualityBadgePill(
                                             label = activeTrack.codecLabel,
                                             isHiRes = activeTrack.isHiRes,

@@ -71,6 +71,152 @@ object AudioLyricsTagWriter {
         }
     }
 
+    /**
+     * Reads back container-level lyric tags from raw audio bytes (MP3 ID3v2 USLT,
+     * FLAC Vorbis LYRICS/UNSYNCEDLYRICS, MP4/M4A ©lyr) without the 512KB header cap
+     * so large embedded album artwork never causes false read-back misses.
+     */
+    fun extractLyricsFromContainerBytes(bytes: ByteArray): String? {
+        if (bytes.size < 16) return null
+        if (isId3v2(bytes)) {
+            val versionMajor = bytes[3].toInt() and 0xFF
+            val flags = bytes[5].toInt() and 0xFF
+            val tagSize = readSyncSafeInt(bytes, 6)
+            val limit = (10 + tagSize).coerceAtMost(bytes.size)
+            var cursor = 10
+            if ((flags and 0x40) != 0 && cursor + 4 <= limit) {
+                val extRawSize = if (versionMajor == 4) readSyncSafeInt(bytes, cursor) else readBigEndianInt(bytes, cursor)
+                val extTotal = if (versionMajor == 4) extRawSize else extRawSize + 4
+                if (extTotal > 0 && cursor + extTotal <= limit) cursor += extTotal
+            }
+            while (cursor + 10 <= limit) {
+                if (bytes[cursor] == 0.toByte()) break
+                val frameId = String(bytes, cursor, 4, Charsets.ISO_8859_1)
+                val frameSize = if (versionMajor == 4) readSyncSafeInt(bytes, cursor + 4) else readBigEndianInt(bytes, cursor + 4)
+                if (frameSize <= 0 || cursor + 10 + frameSize > limit) break
+                if (frameId == "USLT") {
+                    val pStart = cursor + 10
+                    val pEnd = pStart + frameSize
+                    val encoding = bytes[pStart].toInt() and 0xFF
+                    var c = pStart + 4
+                    if (c < pEnd) {
+                        val textBytes = when (encoding) {
+                            1, 2 -> {
+                                var descEnd = c
+                                while (descEnd + 1 < pEnd) {
+                                    if (bytes[descEnd] == 0.toByte() && bytes[descEnd + 1] == 0.toByte()) {
+                                        descEnd += 2
+                                        break
+                                    }
+                                    descEnd += 2
+                                }
+                                bytes.copyOfRange(descEnd.coerceAtMost(pEnd), pEnd)
+                            }
+                            else -> {
+                                while (c < pEnd && bytes[c] != 0.toByte()) c++
+                                if (c < pEnd) c++
+                                bytes.copyOfRange(c.coerceAtMost(pEnd), pEnd)
+                            }
+                        }
+                        val charset = when (encoding) {
+                            1 -> Charsets.UTF_16
+                            2 -> Charsets.UTF_16BE
+                            3 -> Charsets.UTF_8
+                            else -> Charsets.ISO_8859_1
+                        }
+                        val decoded = String(textBytes, charset).trim().trimEnd('\u0000')
+                        if (decoded.isNotBlank()) return decoded
+                    }
+                }
+                cursor += 10 + frameSize
+            }
+        } else if (isFlac(bytes)) {
+            var offset = 4
+            while (offset + 4 <= bytes.size) {
+                val header = bytes[offset].toInt() and 0xFF
+                val isLast = (header and 0x80) != 0
+                val blockType = header and 0x7F
+                val length = ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+                    ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+                    (bytes[offset + 3].toInt() and 0xFF)
+                offset += 4
+                if (offset + length > bytes.size) break
+                if (blockType == 4 && length >= 8) {
+                    var c = offset
+                    val end = offset + length
+                    val vendorLen = readLittleEndianInt(bytes, c)
+                    c += 4 + vendorLen
+                    if (c + 4 <= end) {
+                        val count = readLittleEndianInt(bytes, c)
+                        c += 4
+                        for (i in 0 until count) {
+                            if (c + 4 > end) break
+                            val len = readLittleEndianInt(bytes, c)
+                            c += 4
+                            if (len < 0 || c + len > end) break
+                            val entry = String(bytes, c, len, Charsets.UTF_8)
+                            c += len
+                            val eq = entry.indexOf('=')
+                            if (eq > 0) {
+                                val key = entry.substring(0, eq).uppercase()
+                                if (key == "LYRICS" || key == "UNSYNCEDLYRICS") {
+                                    val value = entry.substring(eq + 1).trim()
+                                    if (value.isNotBlank()) return value
+                                }
+                            }
+                        }
+                    }
+                }
+                offset += length
+                if (isLast) break
+            }
+        } else if (isMp4(bytes)) {
+            val topBoxes = parseMp4Boxes(bytes, 0, bytes.size)
+            val moov = topBoxes.firstOrNull { it.type == "moov" }
+            if (moov != null) {
+                val moovStart = moov.start + moov.headerSize
+                val moovEnd = moov.start + moov.size
+                val lyrSignature = byteArrayOf(0xA9.toByte(), 'l'.code.toByte(), 'y'.code.toByte(), 'r'.code.toByte())
+                for (i in moovStart until (moovEnd - 24).coerceAtLeast(moovStart)) {
+                    if (bytes[i] == lyrSignature[0] &&
+                        bytes[i + 1] == lyrSignature[1] &&
+                        bytes[i + 2] == lyrSignature[2] &&
+                        bytes[i + 3] == lyrSignature[3]
+                    ) {
+                        val dataAtomStart = i + 4
+                        if (dataAtomStart + 16 <= moovEnd &&
+                            bytes[dataAtomStart + 4] == 'd'.code.toByte() &&
+                            bytes[dataAtomStart + 5] == 'a'.code.toByte() &&
+                            bytes[dataAtomStart + 6] == 't'.code.toByte() &&
+                            bytes[dataAtomStart + 7] == 'a'.code.toByte()
+                        ) {
+                            val atomSize = readBigEndianInt(bytes, dataAtomStart)
+                            val textStart = dataAtomStart + 16
+                            val textEnd = (dataAtomStart + atomSize).coerceAtMost(moovEnd)
+                            if (textEnd > textStart) {
+                                val text = String(bytes, textStart, textEnd - textStart, Charsets.UTF_8).trim()
+                                if (text.isNotBlank()) return text
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Verifies whether [bytes] genuinely contain [expectedLyrics] in a valid container tag.
+     * Used after SAF/MediaStore writes when a provider throws a post-flush close exception
+     * despite having successfully committed the patched audio file to disk.
+     */
+    fun verifyEmbeddedLyrics(bytes: ByteArray, expectedLyrics: String): Boolean {
+        val normExpected = expectedLyrics.trim().replace("\r\n", "\n")
+        if (normExpected.isEmpty()) return false
+        val actual = extractLyricsFromContainerBytes(bytes)?.trim()?.replace("\r\n", "\n") ?: return false
+        return actual == normExpected
+    }
+
     fun suggestExportFileNameAndMime(
         track: Track,
         formatName: String?,

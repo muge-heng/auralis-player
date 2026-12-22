@@ -152,6 +152,23 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val darkTheme by viewModel.darkTheme.collectAsStateWithLifecycle()
+            val fontConfig by viewModel.fontConfig.collectAsStateWithLifecycle()
+            val downloadedCatalogFontIds by viewModel.downloadedCatalogFontIds.collectAsStateWithLifecycle()
+            val cachedGoogleFonts by viewModel.cachedGoogleFonts.collectAsStateWithLifecycle()
+            val appFontFamily = remember(fontConfig, downloadedCatalogFontIds, cachedGoogleFonts) {
+                viewModel.fontManager.resolveComposeFontFamily(
+                    selection = fontConfig.appFont,
+                    fallbackSelection = fontConfig.offlineFallbackFont,
+                    importedFonts = fontConfig.importedFonts
+                )
+            }
+            val lyricFontFamily = remember(fontConfig, downloadedCatalogFontIds, cachedGoogleFonts) {
+                viewModel.fontManager.resolveComposeFontFamily(
+                    selection = fontConfig.effectiveLyricFont,
+                    fallbackSelection = fontConfig.offlineFallbackFont,
+                    importedFonts = fontConfig.importedFonts
+                )
+            }
             DisposableEffect(darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) {
@@ -173,7 +190,11 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            AuralisTheme(darkTheme = darkTheme) {
+            AuralisTheme(
+                darkTheme = darkTheme,
+                appFontFamily = appFontFamily,
+                lyricFontFamily = lyricFontFamily
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -266,8 +287,22 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
     val pendingSettingsBackupImport by viewModel.pendingSettingsBackupImport.collectAsStateWithLifecycle()
     val openNowPlayingTrigger by viewModel.openNowPlayingTrigger.collectAsStateWithLifecycle()
     val duplicateGroups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
+    val resolvedSplitDuplicateGroups by viewModel.resolvedSplitDuplicateGroups.collectAsStateWithLifecycle()
     val pendingImportConflicts by viewModel.pendingImportConflicts.collectAsStateWithLifecycle()
     val pendingImportSourceLabel by viewModel.pendingImportSourceLabel.collectAsStateWithLifecycle()
+    val fontConfig by viewModel.fontConfig.collectAsStateWithLifecycle()
+    val downloadedCatalogFontIds by viewModel.downloadedCatalogFontIds.collectAsStateWithLifecycle()
+    val cachedGoogleFonts by viewModel.cachedGoogleFonts.collectAsStateWithLifecycle()
+    val downloadingFontProgress by viewModel.downloadingFontProgress.collectAsStateWithLifecycle()
+    val uiCustomization by viewModel.uiCustomization.collectAsStateWithLifecycle()
+
+    val visibleDestinations = remember(uiCustomization.hideAllAiFeatures) {
+        if (uiCustomization.hideAllAiFeatures) {
+            MainDestination.entries.filter { it != MainDestination.AI_STUDIO }
+        } else {
+            MainDestination.entries
+        }
+    }
 
     var splashFinished by rememberSaveable { mutableStateOf(false) }
     var showWelcomeAnimation by remember { mutableStateOf(false) }
@@ -312,11 +347,18 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
     }
 
     fun openAiWorkspace() {
+        if (uiCustomization.hideAllAiFeatures) return
         viewModel.haptics.tickLight()
         if (playerExpansion.value > 0.05f) {
             collapseNowPlaying()
         }
         currentTab = MainDestination.AI_STUDIO
+    }
+
+    LaunchedEffect(uiCustomization.hideAllAiFeatures, currentTab) {
+        if (uiCustomization.hideAllAiFeatures && currentTab == MainDestination.AI_STUDIO) {
+            currentTab = MainDestination.LIBRARY
+        }
     }
 
     LaunchedEffect(openNowPlayingTrigger) {
@@ -485,6 +527,13 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
         uri?.let { viewModel.inspectSettingsBackupFile(it) }
     }
 
+    // SAF Local Font Picker (.ttf / .otf / .ttc)
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importLocalFont(it) }
+    }
+
     LaunchedEffect(pendingAudioSaveCopy) {
         pendingAudioSaveCopy?.let { req ->
             audioSaveCopyLauncher.launch(req.suggestedFileName)
@@ -645,7 +694,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                     ) {
-                        MainDestination.entries.forEach { dest ->
+                        visibleDestinations.forEach { dest ->
                             NavigationBarItem(
                                 selected = currentTab == dest,
                                 onClick = {
@@ -674,7 +723,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             .fillMaxHeight()
                             .statusBarsPadding()
                     ) {
-                        MainDestination.entries.forEach { dest ->
+                        visibleDestinations.forEach { dest ->
                             NavigationRailItem(
                                 selected = currentTab == dest,
                                 onClick = {
@@ -768,6 +817,8 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             onRestoreTrackMetadata = { track -> viewModel.restoreTrackMetadataOriginal(track.id) },
                             duplicateGroupCount = duplicateGroups.size,
                             duplicateRedundantCount = duplicateGroups.sumOf { it.redundantCount },
+                            hideAllAiFeatures = uiCustomization.hideAllAiFeatures,
+                            showFormatChips = uiCustomization.showLibraryFormatChips,
                             onOpenDuplicateManager = { showDuplicateManager = true },
                             onOpenAiStudio = ::openAiWorkspace,
                             contentBottomPadding = scrollableTabBottomPadding
@@ -878,6 +929,11 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             lyricSettings = lyricSettings,
                             audioTransition = audioTransition,
                             aiConfig = aiConfig,
+                            fontConfig = fontConfig,
+                            downloadedCatalogFontIds = downloadedCatalogFontIds,
+                            cachedGoogleFonts = cachedGoogleFonts,
+                            downloadingFontProgress = downloadingFontProgress,
+                            uiCustomization = uiCustomization,
                             onSetDarkTheme = viewModel::setDarkTheme,
                             onSetNavBarStyle = viewModel::setNavBarStyle,
                             onSetVisualEffectsEnhanced = viewModel::setVisualEffectsEnhanced,
@@ -888,6 +944,19 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             onUpdateScanFilter = viewModel::updateScanFilter,
                             onUpdateLyricSettings = viewModel::updateLyricSettings,
                             onUpdateAudioTransition = viewModel::updateAudioTransition,
+                            onSelectFont = viewModel::setFontSelection,
+                            onSetLyricFollowsAppFont = viewModel::setLyricFollowsAppFont,
+                            onSetFontDownloadChannel = viewModel::setFontDownloadChannel,
+                            onDownloadCatalogFont = viewModel::downloadCatalogFont,
+                            onDeleteCatalogFont = viewModel::deleteCatalogFont,
+                            onFetchGoogleFont = viewModel::fetchAndCacheGoogleFont,
+                            onDeleteGoogleFontCache = viewModel::deleteGoogleFontCache,
+                            onImportLocalFont = {
+                                fontPickerLauncher.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-opentype", "*/*"))
+                            },
+                            onDeleteImportedFont = viewModel::deleteImportedFont,
+                            onUpdateUiCustomization = viewModel::updateUiCustomization,
+                            onApplyUiPreset = viewModel::applyUiPreset,
                             onExecuteDangerZoneAction = viewModel::executeDangerZoneAction,
                             onTriggerRescan = ::requestSmartScanDialog,
                             onImportAudioFiles = { audioPickerLauncher.launch(arrayOf("audio/*")) },
@@ -942,6 +1011,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                                 darkTheme = darkTheme,
                                 backdropState = glassBackdropState,
                                 visualEffectsEnhanced = visualEffectsEnhanced,
+                                showQualityBadge = uiCustomization.showMiniPlayerQualityBadge,
                                 artworkAlpha = miniArtAlpha,
                                 onArtworkBoundsChanged = { rect ->
                                     if (playerExpansion.value < 0.04f) {
@@ -973,7 +1043,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                             exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
                         ) {
-                            val glassItems = MainDestination.entries.map { dest ->
+                            val glassItems = visibleDestinations.map { dest ->
                                 LiquidGlassNavItem(
                                     id = dest.name,
                                     label = stringResource(dest.labelRes),
@@ -983,7 +1053,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             }
                             LiquidGlassNavBar(
                                 items = glassItems,
-                                selectedIndex = MainDestination.entries.indexOf(currentTab).coerceAtLeast(0),
+                                selectedIndex = visibleDestinations.indexOf(currentTab).coerceAtLeast(0),
                                 darkTheme = darkTheme,
                                 accentColor = RubyAccent,
                                 auraPalette = auraPalette,
@@ -991,7 +1061,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                                 visualEffectsEnhanced = visualEffectsEnhanced,
                                 onHoverTick = { viewModel.haptics.tickLight() },
                                 onSelectIndex = { idx ->
-                                    val target = MainDestination.entries.getOrNull(idx)
+                                    val target = visibleDestinations.getOrNull(idx)
                                     if (target != null) {
                                         viewModel.haptics.tickLight()
                                         currentTab = target
@@ -1033,6 +1103,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                     eqEnabled = eqState.enabled,
                     darkTheme = darkTheme,
                     visualEffectsEnhanced = visualEffectsEnhanced,
+                    uiCustomization = uiCustomization,
                     artworkAlpha = fullArtAlpha,
                     onActiveArtworkBoundsChanged = { rect, cornerDp ->
                         // Undo live vertical sheet translation so target rect stays pinned at expansion=1f
@@ -1173,6 +1244,12 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                     },
                     onAdjustOffset = viewModel::adjustLyricOffset,
                     onUpdateLyricSettings = viewModel::updateLyricSettings,
+                    onOpenFontSettings = {
+                        showLyricsManager = false
+                        collapseNowPlaying()
+                        currentTab = MainDestination.SETTINGS
+                        activeSettingsSection = SettingsSection.FONTS
+                    },
                     onDismiss = { showLyricsManager = false }
                 )
             }
@@ -1186,6 +1263,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
         ) {
             DuplicateManagerSheet(
                 duplicateGroups = duplicateGroups,
+                resolvedSplitGroups = resolvedSplitDuplicateGroups,
                 onPlayPreviewTrack = { track, groupTracks ->
                     viewModel.playTrack(track, groupTracks)
                 },

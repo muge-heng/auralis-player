@@ -48,6 +48,10 @@ import com.example.model.AuraPalette
 import com.example.model.Track
 import com.example.ui.theme.RubyAccent
 import com.example.ui.theme.adaptiveGoldColor
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -111,45 +115,64 @@ fun HeartBurstIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     inactiveTint: Color = Color.White.copy(alpha = 0.82f),
-    iconSize: Dp = 26.dp
+    iconSize: Dp = 26.dp,
+    resetKey: Any? = Unit
 ) {
-    val heartScale = remember { Animatable(1f) }
-    val burstProgress = remember { Animatable(0f) }
-    var initialized by remember { mutableStateOf(false) }
+    val heartScale = remember(resetKey) { Animatable(1f) }
+    val burstProgress = remember(resetKey) { Animatable(0f) }
+    var initialized by remember(resetKey) { mutableStateOf(false) }
 
-    LaunchedEffect(isFavorite) {
+    // Single deterministic animation coroutine keyed on (resetKey, isFavorite) with guaranteed
+    // finally cleanup so rapid consecutive taps can never leave the burst ring or scale stuck.
+    LaunchedEffect(resetKey, isFavorite) {
         if (!initialized) {
             initialized = true
+            burstProgress.snapTo(0f)
+            heartScale.snapTo(1f)
             return@LaunchedEffect
         }
-        if (isFavorite) {
-            burstProgress.snapTo(0f)
-            heartScale.snapTo(0.76f)
-            heartScale.animateTo(
-                targetValue = 1.28f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessHigh
+        try {
+            if (isFavorite) {
+                burstProgress.snapTo(0.01f)
+                heartScale.snapTo(0.76f)
+                coroutineScope {
+                    launch {
+                        heartScale.animateTo(
+                            targetValue = 1.26f,
+                            animationSpec = spring(
+                                dampingRatio = 0.45f,
+                                stiffness = Spring.StiffnessHigh
+                            )
+                        )
+                        heartScale.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.60f,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
+                    launch {
+                        burstProgress.animateTo(1f, tween(durationMillis = 440))
+                        burstProgress.snapTo(0f)
+                    }
+                }
+            } else {
+                burstProgress.snapTo(0f)
+                heartScale.animateTo(0.84f, tween(80))
+                heartScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.62f,
+                        stiffness = Spring.StiffnessMedium
+                    )
                 )
-            )
-            heartScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-        } else {
-            heartScale.animateTo(0.86f, tween(90))
-            heartScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-        }
-    }
-
-    LaunchedEffect(isFavorite) {
-        if (initialized && isFavorite) {
-            burstProgress.snapTo(0.01f)
-            burstProgress.animateTo(1f, tween(durationMillis = 480))
-            burstProgress.snapTo(0f)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                burstProgress.snapTo(0f)
+                heartScale.snapTo(1f)
+            }
         }
     }
 

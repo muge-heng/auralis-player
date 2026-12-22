@@ -117,6 +117,7 @@ import com.example.model.formatDurationBoundSeconds
 import com.example.model.lyricFontScaleLabel
 import com.example.model.snapLyricFontScale
 import com.example.ui.theme.EmeraldLossless
+import com.example.ui.theme.LocalAuralisLyricFontFamily
 import com.example.ui.theme.RubyAccent
 import com.example.ui.theme.adaptiveGoldColor
 import com.example.ui.theme.adaptiveLyricSourceColor
@@ -139,6 +140,14 @@ enum class SettingsSection(
     APPEARANCE(
         title = "外观与触感",
         subtitle = "主题画布、悬浮底栏、实时光影与触觉反馈"
+    ),
+    FONTS(
+        title = "字体与排版",
+        subtitle = "本地导入 TTF/OTF、开源字体多渠道下载与 Google 在线字体缓存"
+    ),
+    UI_CUSTOMIZATION(
+        title = "界面自定义",
+        subtitle = "隐藏 AI 功能、精简播放页按钮、封面交互与一键预设方案"
     ),
     PLAYBACK_TRANSITION(
         title = "播放与过渡",
@@ -1083,9 +1092,11 @@ private fun TransitionModeOptionRow(
 internal fun LyricsSettingsSubPage(
     lyricSettings: LyricSettings,
     onUpdateLyricSettings: (LyricSettings) -> Unit,
+    onOpenFontSettings: () -> Unit = {},
     onBack: () -> Unit,
     contentBottomPadding: Int
 ) {
+    val lyricFontFamily = LocalAuralisLyricFontFamily.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -1119,12 +1130,22 @@ internal fun LyricsSettingsSubPage(
                 ) {
                     Text(
                         text = "流光声场中，每一行歌词皆清晰可感 · Auralis",
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = lyricFontFamily,
                         fontWeight = FontWeight(lyricSettings.fontWeight.coerceIn(300, 900)),
                         fontSize = (18f * lyricSettings.fontScale).sp,
                         lineHeight = (24f * lyricSettings.fontScale).sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenFontSettings,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_lyrics_open_fonts_button")
+                ) {
+                    Text("管理字体（导入 / 开源多渠道 / Google 在线缓存）")
                 }
 
                 val lyricGold = adaptiveGoldColor()

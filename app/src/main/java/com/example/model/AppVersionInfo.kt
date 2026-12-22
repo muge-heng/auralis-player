@@ -17,10 +17,10 @@ data class PreReleaseMilestone(
  */
 object AppVersionInfo {
     const val APP_DISPLAY_NAME = "Auralis"
-    const val CURRENT_VERSION = "1.0.3"
-    const val PREVIOUS_VERSION = "1.0.2"
+    const val CURRENT_VERSION = "1.1.0"
+    const val PREVIOUS_VERSION = "1.0.3"
     const val FIRST_PUBLIC_VERSION = "0.9.0"
-    const val APK_COMPAT_LABEL = "安装包版本 1.0.3 (Build 3)"
+    const val APK_COMPAT_LABEL = "安装包版本 1.1.0 (Build 4)"
 
     const val PRE_RELEASE_NOTE =
         "v0.9.0 是第一个在 GitHub 公开维护的版本。在此之前的早期开发阶段未单独切分版本号，应用历经了以下核心演进路径："
@@ -46,8 +46,22 @@ object AppVersionInfo {
 
     val RELEASE_NOTES: List<AppReleaseNote> = listOf(
         AppReleaseNote(
-            version = "1.0.3",
+            version = "1.1.0",
             tag = "当前版本",
+            title = "全栈字体引擎 · 界面自定义与预设 · 封面 3D 交互 · 多项关键体验与逻辑修复",
+            highlights = listOf(
+                "全新「字体与排版」引擎：支持手动导入本地 TTF/OTF/TTC 字体、内置开源字体多渠道下载（jsDelivr / Fastly / GCore / GitHub Raw），以及 Google 在线字体自动本地缓存与离线回退字体选择；支持全局应用字体与歌词专用字体独立配置。",
+                "新增「界面自定义」工作台：内置「完整旗舰 / 无 AI 纯净 / 极简播放 / 发烧声学」四套一键预设，支持彻底隐藏全部 AI 入口，并可自由显隐播放页专辑标题栏、音质徽章、倍速/A-B/定时胶囊、底排功能按钮、封面呼吸光晕与曲库筛选栏，同时支持自定义专辑封面点击行为。",
+                "专辑封面新增 3D 翻转与触感交互：轻触封面带微缩阻尼回弹与流光脉冲，默认优雅翻面展示「Hi-Fi 声学铭牌」（规格、码率、采样率、位深、路径与快捷入口），也可切换为直入歌词舞台或播放/暂停。",
+                "歌词体验精修：默认关闭「灵动弹性波浪」，并彻底修复开启弹跳后歌词向上弹越行顶裁切框导致上半截短暂遮挡的问题；点击「匹配/源」或无歌词页「多源智能匹配」打开歌词工坊时，现将云端搜索与源选择置顶首屏直达，无需下滑。",
+                "悬浮底栏 Liquid Glass 细节升级：按住或滑动切换时玻璃透镜放大更明显，并叠加自适应主题色的柔和边缘发光。",
+                "修复多项关键问题：修复播放页点击收藏时封面与曲名发生滑跳、修复快速连点收藏导致爆裂特效残留未复原；修复曲库查重选择「高质留音乐区，其余转普通音频区」后仍持续提示冲突的逻辑问题（已分流组合现归入独立「已分流」视图，不再计入冲突）；增强歌词刻录写入后的容器级回读校验与多模式落盘兜底，消除实际刻录成功却误报失败的问题。",
+                "同步更新 Android 安装包版本号至 versionName 1.1.0（versionCode 4）。"
+            )
+        ),
+        AppReleaseNote(
+            version = "1.0.3",
+            tag = "历史版本",
             title = "修复 EQ 音效偶发连续卡顿 · 根治播放页触控穿透 · 开箱默认视觉与交叉淡化升级 · 安装包版本号同步升级",
             highlights = listOf(
                 "彻底修复开启 10 段均衡器（EQ）后播放部分高解析无损（如 192kHz FLAC / WAV）曲目时偶发连续卡顿的问题：底层 DynamicsProcessing 切换为低延迟时间分辨率管线并配置自动前级余量补偿与温和限幅保护，低音增强与环绕声场改为按需挂载（0% 时彻底释放零占用），消除重复状态重设，同时为双路 ExoPlayer 扩展 AudioTrack PCM 缓冲池并禁用易冲突的浮点直通路径。",

@@ -3,15 +3,20 @@ package com.example.data.local
 import com.example.model.AiCatalogAttachmentPrefs
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
+import com.example.model.AppFontSourceType
 import com.example.model.AppVersionInfo
 import com.example.model.AudioBookmark
 import com.example.model.AudioTransitionConfig
 import com.example.model.AudioTransitionMode
+import com.example.model.CoverTapAction
 import com.example.model.DEFAULT_AI_MAX_OUTPUT_TOKENS
 import com.example.model.DeletionGuardMode
 import com.example.model.EQ_BAND_COUNT
 import com.example.model.EqPreset
 import com.example.model.EqState
+import com.example.model.FontConfig
+import com.example.model.FontDownloadChannel
+import com.example.model.FontSelection
 import com.example.model.HapticProfile
 import com.example.model.LyricSettings
 import com.example.model.LyricSource
@@ -20,6 +25,7 @@ import com.example.model.PlaylistCoverConfig
 import com.example.model.PlaylistCoverMode
 import com.example.model.ReasoningEffortLevel
 import com.example.model.ScanFilterConfig
+import com.example.model.UiCustomizationConfig
 import com.example.model.normalizeEqBands
 import com.example.model.snapLyricFontScale
 import com.squareup.moshi.Moshi
@@ -45,7 +51,9 @@ data class SettingsBackupSnapshot(
     val aiConfig: AiConfig = AiConfig(),
     val aiCatalogAttachmentPrefs: AiCatalogAttachmentPrefs = AiCatalogAttachmentPrefs(),
     val playlistCoverConfigs: Map<String, PlaylistCoverConfig> = emptyMap(),
-    val audioBookmarks: Map<String, List<AudioBookmark>> = emptyMap()
+    val audioBookmarks: Map<String, List<AudioBookmark>> = emptyMap(),
+    val fontConfig: FontConfig = FontConfig(),
+    val uiCustomization: UiCustomizationConfig = UiCustomizationConfig()
 )
 
 data class SettingsBackupPreview(
@@ -80,7 +88,45 @@ private data class SettingsBackupDocument(
     val aiConfig: AiConfigBackupDto = AiConfigBackupDto(),
     val aiCatalogPrefs: AiCatalogPrefsBackupDto = AiCatalogPrefsBackupDto(),
     val playlistCovers: Map<String, PlaylistCoverBackupDto> = emptyMap(),
-    val audioBookmarks: Map<String, List<AudioBookmarkBackupDto>> = emptyMap()
+    val audioBookmarks: Map<String, List<AudioBookmarkBackupDto>> = emptyMap(),
+    val fontConfig: FontConfigBackupDto? = null,
+    val uiCustomization: UiCustomizationBackupDto? = null
+)
+
+private data class FontSelectionBackupDto(
+    val sourceType: String = AppFontSourceType.BUILT_IN.name,
+    val fontId: String = "default",
+    val displayName: String = "Auralis 默认"
+)
+
+private data class FontConfigBackupDto(
+    val appFont: FontSelectionBackupDto = FontSelectionBackupDto(),
+    val lyricFollowsAppFont: Boolean = true,
+    val lyricFont: FontSelectionBackupDto = FontSelectionBackupDto(),
+    val offlineFallbackFont: FontSelectionBackupDto = FontSelectionBackupDto(),
+    val downloadChannel: String = FontDownloadChannel.JSDELIVR.name
+)
+
+private data class UiCustomizationBackupDto(
+    val hideAllAiFeatures: Boolean = false,
+    val showNpAlbumHeader: Boolean = true,
+    val showNpTopAiButton: Boolean = true,
+    val showNpQualityBadge: Boolean = true,
+    val showNpSpeedPill: Boolean = true,
+    val showNpAbLoopPill: Boolean = true,
+    val showNpSleepTimerPill: Boolean = true,
+    val showNpLyricPreviewPill: Boolean = true,
+    val showNpCoverGlow: Boolean = true,
+    val showNpShuffleButton: Boolean = true,
+    val showNpRepeatButton: Boolean = true,
+    val showNpDeckLyricsButton: Boolean = true,
+    val showNpDeckEqButton: Boolean = true,
+    val showNpDeckAiButton: Boolean = true,
+    val showNpDeckQueueButton: Boolean = true,
+    val showNpScrubberTime: Boolean = true,
+    val showMiniPlayerQualityBadge: Boolean = true,
+    val showLibraryFormatChips: Boolean = true,
+    val coverTapAction: String = CoverTapAction.FLIP_INFO.name
 )
 
 private data class AppearanceBackupDto(
@@ -115,7 +161,7 @@ private data class LyricSettingsBackupDto(
     val activeOnlineSource: String = LyricSource.ALL.name,
     val enableLyricBlur: Boolean = true,
     val enableImmersiveLyrics: Boolean = false,
-    val enableElasticLyricWave: Boolean = true
+    val enableElasticLyricWave: Boolean = false
 )
 
 private data class AudioTransitionBackupDto(
@@ -306,7 +352,47 @@ object SettingsBackupCodec {
                             createdAtMs = bm.createdAtMs
                         )
                     }
-                }
+                },
+            fontConfig = FontConfigBackupDto(
+                appFont = FontSelectionBackupDto(
+                    sourceType = snapshot.fontConfig.appFont.sourceType.name,
+                    fontId = snapshot.fontConfig.appFont.fontId,
+                    displayName = snapshot.fontConfig.appFont.displayName
+                ),
+                lyricFollowsAppFont = snapshot.fontConfig.lyricFollowsAppFont,
+                lyricFont = FontSelectionBackupDto(
+                    sourceType = snapshot.fontConfig.lyricFont.sourceType.name,
+                    fontId = snapshot.fontConfig.lyricFont.fontId,
+                    displayName = snapshot.fontConfig.lyricFont.displayName
+                ),
+                offlineFallbackFont = FontSelectionBackupDto(
+                    sourceType = snapshot.fontConfig.offlineFallbackFont.sourceType.name,
+                    fontId = snapshot.fontConfig.offlineFallbackFont.fontId,
+                    displayName = snapshot.fontConfig.offlineFallbackFont.displayName
+                ),
+                downloadChannel = snapshot.fontConfig.downloadChannel.name
+            ),
+            uiCustomization = UiCustomizationBackupDto(
+                hideAllAiFeatures = snapshot.uiCustomization.hideAllAiFeatures,
+                showNpAlbumHeader = snapshot.uiCustomization.showNpAlbumHeader,
+                showNpTopAiButton = snapshot.uiCustomization.showNpTopAiButton,
+                showNpQualityBadge = snapshot.uiCustomization.showNpQualityBadge,
+                showNpSpeedPill = snapshot.uiCustomization.showNpSpeedPill,
+                showNpAbLoopPill = snapshot.uiCustomization.showNpAbLoopPill,
+                showNpSleepTimerPill = snapshot.uiCustomization.showNpSleepTimerPill,
+                showNpLyricPreviewPill = snapshot.uiCustomization.showNpLyricPreviewPill,
+                showNpCoverGlow = snapshot.uiCustomization.showNpCoverGlow,
+                showNpShuffleButton = snapshot.uiCustomization.showNpShuffleButton,
+                showNpRepeatButton = snapshot.uiCustomization.showNpRepeatButton,
+                showNpDeckLyricsButton = snapshot.uiCustomization.showNpDeckLyricsButton,
+                showNpDeckEqButton = snapshot.uiCustomization.showNpDeckEqButton,
+                showNpDeckAiButton = snapshot.uiCustomization.showNpDeckAiButton,
+                showNpDeckQueueButton = snapshot.uiCustomization.showNpDeckQueueButton,
+                showNpScrubberTime = snapshot.uiCustomization.showNpScrubberTime,
+                showMiniPlayerQualityBadge = snapshot.uiCustomization.showMiniPlayerQualityBadge,
+                showLibraryFormatChips = snapshot.uiCustomization.showLibraryFormatChips,
+                coverTapAction = snapshot.uiCustomization.coverTapAction.name
+            )
         )
         return adapter.toJson(doc)
     }
@@ -455,7 +541,51 @@ object SettingsBackupCodec {
                     lyricTrackIds = doc.aiCatalogPrefs.lyricTrackIds.toSet()
                 ),
                 playlistCoverConfigs = covers,
-                audioBookmarks = bookmarks
+                audioBookmarks = bookmarks,
+                fontConfig = doc.fontConfig?.let { fc ->
+                    FontConfig(
+                        appFont = FontSelection(
+                            sourceType = AppFontSourceType.fromStored(fc.appFont.sourceType),
+                            fontId = fc.appFont.fontId.ifBlank { "default" },
+                            displayName = fc.appFont.displayName.ifBlank { "Auralis 默认" }
+                        ),
+                        lyricFollowsAppFont = fc.lyricFollowsAppFont,
+                        lyricFont = FontSelection(
+                            sourceType = AppFontSourceType.fromStored(fc.lyricFont.sourceType),
+                            fontId = fc.lyricFont.fontId.ifBlank { "default" },
+                            displayName = fc.lyricFont.displayName.ifBlank { "Auralis 默认" }
+                        ),
+                        offlineFallbackFont = FontSelection(
+                            sourceType = AppFontSourceType.fromStored(fc.offlineFallbackFont.sourceType),
+                            fontId = fc.offlineFallbackFont.fontId.ifBlank { "default" },
+                            displayName = fc.offlineFallbackFont.displayName.ifBlank { "Auralis 默认" }
+                        ),
+                        downloadChannel = FontDownloadChannel.fromStored(fc.downloadChannel)
+                    )
+                } ?: FontConfig(),
+                uiCustomization = doc.uiCustomization?.let { uc ->
+                    UiCustomizationConfig(
+                        hideAllAiFeatures = uc.hideAllAiFeatures,
+                        showNpAlbumHeader = uc.showNpAlbumHeader,
+                        showNpTopAiButton = uc.showNpTopAiButton,
+                        showNpQualityBadge = uc.showNpQualityBadge,
+                        showNpSpeedPill = uc.showNpSpeedPill,
+                        showNpAbLoopPill = uc.showNpAbLoopPill,
+                        showNpSleepTimerPill = uc.showNpSleepTimerPill,
+                        showNpLyricPreviewPill = uc.showNpLyricPreviewPill,
+                        showNpCoverGlow = uc.showNpCoverGlow,
+                        showNpShuffleButton = uc.showNpShuffleButton,
+                        showNpRepeatButton = uc.showNpRepeatButton,
+                        showNpDeckLyricsButton = uc.showNpDeckLyricsButton,
+                        showNpDeckEqButton = uc.showNpDeckEqButton,
+                        showNpDeckAiButton = uc.showNpDeckAiButton,
+                        showNpDeckQueueButton = uc.showNpDeckQueueButton,
+                        showNpScrubberTime = uc.showNpScrubberTime,
+                        showMiniPlayerQualityBadge = uc.showMiniPlayerQualityBadge,
+                        showLibraryFormatChips = uc.showLibraryFormatChips,
+                        coverTapAction = CoverTapAction.fromStored(uc.coverTapAction)
+                    )
+                } ?: UiCustomizationConfig()
             )
 
             val preview = SettingsBackupPreview(

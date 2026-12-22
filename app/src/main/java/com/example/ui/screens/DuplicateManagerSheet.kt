@@ -73,14 +73,15 @@ import com.example.ui.theme.RubyAccent
 import com.example.ui.theme.adaptiveGoldColor
 
 private enum class DuplicateFilterTab(val label: String) {
-    ALL("全部重复"),
-    MUSIC_CONFLICT("音乐区多版本"),
-    QUALITY_DIFF("不同音质对比")
+    ALL("待处理冲突"),
+    QUALITY_DIFF("不同音质对比"),
+    ZONE_SPLIT("已分流备用")
 }
 
 @Composable
 fun DuplicateManagerSheet(
     duplicateGroups: List<DuplicateTrackGroup>,
+    resolvedSplitGroups: List<DuplicateTrackGroup> = emptyList(),
     onPlayPreviewTrack: (Track, List<Track>) -> Unit,
     onResolveGroupKeepOnly: (DuplicateTrackGroup, String) -> Unit,
     onResolveGroupDemoteOthers: (DuplicateTrackGroup, String) -> Unit,
@@ -97,11 +98,11 @@ fun DuplicateManagerSheet(
     // Track per-group user-selected keeper ID (defaults to highest-quality bestTrack)
     val selectedKeeperByGroup = remember { mutableStateMapOf<String, String>() }
 
-    val filteredGroups = remember(duplicateGroups, activeFilter) {
+    val filteredGroups = remember(duplicateGroups, resolvedSplitGroups, activeFilter) {
         when (activeFilter) {
-            DuplicateFilterTab.ALL -> duplicateGroups
-            DuplicateFilterTab.MUSIC_CONFLICT -> duplicateGroups.filter { it.musicZoneCount >= 2 }
+            DuplicateFilterTab.ALL -> duplicateGroups.ifEmpty { resolvedSplitGroups }
             DuplicateFilterTab.QUALITY_DIFF -> duplicateGroups.filter { it.hasQualityDifference }
+            DuplicateFilterTab.ZONE_SPLIT -> resolvedSplitGroups
         }
     }
 
@@ -152,10 +153,10 @@ fun DuplicateManagerSheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (duplicateGroups.isEmpty()) {
-                            "全库无重复音频冲突"
-                        } else {
-                            "检测到 ${duplicateGroups.size} 组重复曲目 · 共 $totalRedundantCount 个冗余副本"
+                        text = when {
+                            duplicateGroups.isEmpty() && resolvedSplitGroups.isEmpty() -> "全库无重复音频冲突"
+                            duplicateGroups.isEmpty() -> "冲突已全部处理（另有 ${resolvedSplitGroups.size} 组已分流至普通音频区）"
+                            else -> "检测到 ${duplicateGroups.size} 组音乐区冲突 · 共 $totalRedundantCount 个冗余副本"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -163,7 +164,7 @@ fun DuplicateManagerSheet(
                 }
             }
 
-            if (duplicateGroups.isEmpty()) {
+            if (duplicateGroups.isEmpty() && resolvedSplitGroups.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -218,7 +219,8 @@ fun DuplicateManagerSheet(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // One-Tap Smart Resolution Hub
+                    // One-Tap Smart Resolution Hub (shown only while active conflicts remain)
+                    if (duplicateGroups.isNotEmpty()) {
                     item(key = "smart_hub") {
                         Column(
                             modifier = Modifier
@@ -284,6 +286,40 @@ fun DuplicateManagerSheet(
                             }
                         }
                     }
+                    } else {
+                        item(key = "all_conflicts_resolved_card") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(EmeraldLossless.copy(alpha = 0.12f))
+                                    .border(0.75.dp, EmeraldLossless.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = null,
+                                    tint = EmeraldLossless,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "当前无待处理音质冲突",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldLossless
+                                    )
+                                    Text(
+                                        text = "下列 ${resolvedSplitGroups.size} 组已按「高质留音乐区 · 其余转普通音频区」分流，不会再提示冲突。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Filter Tabs
                     item(key = "filter_tabs") {
@@ -296,8 +332,8 @@ fun DuplicateManagerSheet(
                             DuplicateFilterTab.entries.forEach { tab ->
                                 val count = when (tab) {
                                     DuplicateFilterTab.ALL -> duplicateGroups.size
-                                    DuplicateFilterTab.MUSIC_CONFLICT -> duplicateGroups.count { it.musicZoneCount >= 2 }
                                     DuplicateFilterTab.QUALITY_DIFF -> duplicateGroups.count { it.hasQualityDifference }
+                                    DuplicateFilterTab.ZONE_SPLIT -> resolvedSplitGroups.size
                                 }
                                 val selected = activeFilter == tab
                                 Box(

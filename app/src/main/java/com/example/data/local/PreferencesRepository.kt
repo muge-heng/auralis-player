@@ -13,16 +13,22 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AiCatalogAttachmentPrefs
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
+import com.example.model.AppFontSourceType
 import com.example.model.ArchivedTrackRecord
 import com.example.model.AudioBookmark
 import com.example.model.AudioTransitionConfig
 import com.example.model.AudioTransitionMode
+import com.example.model.CoverTapAction
 import com.example.model.DEFAULT_AI_MAX_OUTPUT_TOKENS
 import com.example.model.DeletionGuardMode
 import com.example.model.EQ_BAND_COUNT
 import com.example.model.EqPreset
 import com.example.model.EqState
+import com.example.model.FontConfig
+import com.example.model.FontDownloadChannel
+import com.example.model.FontSelection
 import com.example.model.HapticProfile
+import com.example.model.ImportedFontRecord
 import com.example.model.LyricSettings
 import com.example.model.LyricSource
 import com.example.model.NavBarStyle
@@ -32,6 +38,7 @@ import com.example.model.ReasoningEffortLevel
 import com.example.model.ScanFilterConfig
 import com.example.model.Track
 import com.example.model.TrackMetadataOverride
+import com.example.model.UiCustomizationConfig
 import com.example.model.normalizeEqBands
 import com.example.model.snapLyricFontScale
 import kotlinx.coroutines.flow.Flow
@@ -127,6 +134,10 @@ class PreferencesRepository(private val context: Context) {
 
         // In-app track metadata & cover art overrides (does not modify source files)
         val TRACK_METADATA_OVERRIDES_JSON = stringPreferencesKey("track_metadata_overrides_json")
+
+        // Font Engine & UI Customization (v1.1.0)
+        val FONT_CONFIG_JSON = stringPreferencesKey("font_config_json")
+        val UI_CUSTOMIZATION_JSON = stringPreferencesKey("ui_customization_json")
     }
 
     val darkThemeFlow: Flow<Boolean> = context.auralisDataStore.data.map { prefs ->
@@ -190,7 +201,7 @@ class PreferencesRepository(private val context: Context) {
             activeOnlineSource = src,
             enableLyricBlur = prefs[Keys.LYRIC_ENABLE_BLUR] ?: true,
             enableImmersiveLyrics = prefs[Keys.LYRIC_ENABLE_IMMERSIVE] ?: false,
-            enableElasticLyricWave = prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] ?: true
+            enableElasticLyricWave = prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] ?: false
         )
     }
 
@@ -286,6 +297,26 @@ class PreferencesRepository(private val context: Context) {
 
     val trackMetadataOverridesFlow: Flow<Map<String, TrackMetadataOverride>> = context.auralisDataStore.data.map { prefs ->
         parseTrackMetadataOverridesJson(prefs[Keys.TRACK_METADATA_OVERRIDES_JSON])
+    }
+
+    val fontConfigFlow: Flow<FontConfig> = context.auralisDataStore.data.map { prefs ->
+        parseFontConfigJson(prefs[Keys.FONT_CONFIG_JSON])
+    }
+
+    val uiCustomizationFlow: Flow<UiCustomizationConfig> = context.auralisDataStore.data.map { prefs ->
+        parseUiCustomizationJson(prefs[Keys.UI_CUSTOMIZATION_JSON])
+    }
+
+    suspend fun updateFontConfig(config: FontConfig) {
+        context.auralisDataStore.edit { prefs ->
+            prefs[Keys.FONT_CONFIG_JSON] = serializeFontConfigJson(config)
+        }
+    }
+
+    suspend fun updateUiCustomization(config: UiCustomizationConfig) {
+        context.auralisDataStore.edit { prefs ->
+            prefs[Keys.UI_CUSTOMIZATION_JSON] = serializeUiCustomizationJson(config)
+        }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
@@ -513,7 +544,9 @@ class PreferencesRepository(private val context: Context) {
             aiConfig = aiConfigFlow.first(),
             aiCatalogAttachmentPrefs = aiCatalogAttachmentPrefsFlow.first(),
             playlistCoverConfigs = playlistCoverConfigsFlow.first(),
-            audioBookmarks = audioBookmarksFlow.first()
+            audioBookmarks = audioBookmarksFlow.first(),
+            fontConfig = fontConfigFlow.first(),
+            uiCustomization = uiCustomizationFlow.first()
         )
     }
 
@@ -603,6 +636,15 @@ class PreferencesRepository(private val context: Context) {
             // Playlist Cover Configs & Bookmarks
             prefs[Keys.PLAYLIST_COVER_CONFIGS_JSON] = serializePlaylistCoverConfigsJson(snapshot.playlistCoverConfigs)
             prefs[Keys.AUDIO_BOOKMARKS_JSON] = serializeAudioBookmarksJson(snapshot.audioBookmarks)
+
+            // Font Config (preserve local imported font records from current device)
+            val existingFonts = parseFontConfigJson(prefs[Keys.FONT_CONFIG_JSON]).importedFonts
+            prefs[Keys.FONT_CONFIG_JSON] = serializeFontConfigJson(
+                snapshot.fontConfig.copy(importedFonts = existingFonts)
+            )
+
+            // UI Customization
+            prefs[Keys.UI_CUSTOMIZATION_JSON] = serializeUiCustomizationJson(snapshot.uiCustomization)
         }
     }
 
@@ -1040,6 +1082,132 @@ class PreferencesRepository(private val context: Context) {
                     albumArtUri = if (hasCustomCover) null else track.albumArtUri
                 )
             }
+        }
+
+        private fun serializeFontSelection(sel: FontSelection): JSONObject = JSONObject()
+            .put("sourceType", sel.sourceType.name)
+            .put("fontId", sel.fontId)
+            .put("displayName", sel.displayName)
+
+        private fun parseFontSelection(obj: JSONObject?): FontSelection {
+            if (obj == null) return FontSelection()
+            return FontSelection(
+                sourceType = AppFontSourceType.fromStored(obj.optString("sourceType", "")),
+                fontId = obj.optString("fontId", "default").ifBlank { "default" },
+                displayName = obj.optString("displayName", "Auralis 默认").ifBlank { "Auralis 默认" }
+            )
+        }
+
+        fun serializeFontConfigJson(config: FontConfig): String {
+            val importedArr = JSONArray()
+            config.importedFonts.forEach { rec ->
+                importedArr.put(
+                    JSONObject()
+                        .put("id", rec.id)
+                        .put("displayName", rec.displayName)
+                        .put("fileName", rec.fileName)
+                        .put("localPath", rec.localPath)
+                        .put("sizeBytes", rec.sizeBytes)
+                        .put("addedAtMs", rec.addedAtMs)
+                )
+            }
+            return JSONObject()
+                .put("appFont", serializeFontSelection(config.appFont))
+                .put("lyricFollowsAppFont", config.lyricFollowsAppFont)
+                .put("lyricFont", serializeFontSelection(config.lyricFont))
+                .put("offlineFallbackFont", serializeFontSelection(config.offlineFallbackFont))
+                .put("downloadChannel", config.downloadChannel.name)
+                .put("importedFonts", importedArr)
+                .toString()
+        }
+
+        fun parseFontConfigJson(raw: String?): FontConfig {
+            if (raw.isNullOrBlank()) return FontConfig()
+            return runCatching {
+                val obj = JSONObject(raw)
+                val importedArr = obj.optJSONArray("importedFonts")
+                val imported = mutableListOf<ImportedFontRecord>()
+                if (importedArr != null) {
+                    for (i in 0 until importedArr.length()) {
+                        val item = importedArr.optJSONObject(i) ?: continue
+                        val id = item.optString("id", "").trim()
+                        val path = item.optString("localPath", "").trim()
+                        if (id.isNotEmpty() && path.isNotEmpty()) {
+                            imported.add(
+                                ImportedFontRecord(
+                                    id = id,
+                                    displayName = item.optString("displayName", id).ifBlank { id },
+                                    fileName = item.optString("fileName", "$id.ttf"),
+                                    localPath = path,
+                                    sizeBytes = item.optLong("sizeBytes", 0L).coerceAtLeast(0L),
+                                    addedAtMs = item.optLong("addedAtMs", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+                FontConfig(
+                    appFont = parseFontSelection(obj.optJSONObject("appFont")),
+                    lyricFollowsAppFont = obj.optBoolean("lyricFollowsAppFont", true),
+                    lyricFont = parseFontSelection(obj.optJSONObject("lyricFont")),
+                    offlineFallbackFont = parseFontSelection(obj.optJSONObject("offlineFallbackFont")),
+                    downloadChannel = FontDownloadChannel.fromStored(obj.optString("downloadChannel", "")),
+                    importedFonts = imported
+                )
+            }.getOrDefault(FontConfig())
+        }
+
+        fun serializeUiCustomizationJson(cfg: UiCustomizationConfig): String {
+            return JSONObject()
+                .put("hideAllAiFeatures", cfg.hideAllAiFeatures)
+                .put("showNpAlbumHeader", cfg.showNpAlbumHeader)
+                .put("showNpTopAiButton", cfg.showNpTopAiButton)
+                .put("showNpQualityBadge", cfg.showNpQualityBadge)
+                .put("showNpSpeedPill", cfg.showNpSpeedPill)
+                .put("showNpAbLoopPill", cfg.showNpAbLoopPill)
+                .put("showNpSleepTimerPill", cfg.showNpSleepTimerPill)
+                .put("showNpLyricPreviewPill", cfg.showNpLyricPreviewPill)
+                .put("showNpCoverGlow", cfg.showNpCoverGlow)
+                .put("showNpShuffleButton", cfg.showNpShuffleButton)
+                .put("showNpRepeatButton", cfg.showNpRepeatButton)
+                .put("showNpDeckLyricsButton", cfg.showNpDeckLyricsButton)
+                .put("showNpDeckEqButton", cfg.showNpDeckEqButton)
+                .put("showNpDeckAiButton", cfg.showNpDeckAiButton)
+                .put("showNpDeckQueueButton", cfg.showNpDeckQueueButton)
+                .put("showNpScrubberTime", cfg.showNpScrubberTime)
+                .put("showMiniPlayerQualityBadge", cfg.showMiniPlayerQualityBadge)
+                .put("showLibraryFormatChips", cfg.showLibraryFormatChips)
+                .put("coverTapAction", cfg.coverTapAction.name)
+                .toString()
+        }
+
+        fun parseUiCustomizationJson(raw: String?): UiCustomizationConfig {
+            if (raw.isNullOrBlank()) return UiCustomizationConfig()
+            return runCatching {
+                val obj = JSONObject(raw)
+                val d = UiCustomizationConfig()
+                UiCustomizationConfig(
+                    hideAllAiFeatures = obj.optBoolean("hideAllAiFeatures", d.hideAllAiFeatures),
+                    showNpAlbumHeader = obj.optBoolean("showNpAlbumHeader", d.showNpAlbumHeader),
+                    showNpTopAiButton = obj.optBoolean("showNpTopAiButton", d.showNpTopAiButton),
+                    showNpQualityBadge = obj.optBoolean("showNpQualityBadge", d.showNpQualityBadge),
+                    showNpSpeedPill = obj.optBoolean("showNpSpeedPill", d.showNpSpeedPill),
+                    showNpAbLoopPill = obj.optBoolean("showNpAbLoopPill", d.showNpAbLoopPill),
+                    showNpSleepTimerPill = obj.optBoolean("showNpSleepTimerPill", d.showNpSleepTimerPill),
+                    showNpLyricPreviewPill = obj.optBoolean("showNpLyricPreviewPill", d.showNpLyricPreviewPill),
+                    showNpCoverGlow = obj.optBoolean("showNpCoverGlow", d.showNpCoverGlow),
+                    showNpShuffleButton = obj.optBoolean("showNpShuffleButton", d.showNpShuffleButton),
+                    showNpRepeatButton = obj.optBoolean("showNpRepeatButton", d.showNpRepeatButton),
+                    showNpDeckLyricsButton = obj.optBoolean("showNpDeckLyricsButton", d.showNpDeckLyricsButton),
+                    showNpDeckEqButton = obj.optBoolean("showNpDeckEqButton", d.showNpDeckEqButton),
+                    showNpDeckAiButton = obj.optBoolean("showNpDeckAiButton", d.showNpDeckAiButton),
+                    showNpDeckQueueButton = obj.optBoolean("showNpDeckQueueButton", d.showNpDeckQueueButton),
+                    showNpScrubberTime = obj.optBoolean("showNpScrubberTime", d.showNpScrubberTime),
+                    showMiniPlayerQualityBadge = obj.optBoolean("showMiniPlayerQualityBadge", d.showMiniPlayerQualityBadge),
+                    showLibraryFormatChips = obj.optBoolean("showLibraryFormatChips", d.showLibraryFormatChips),
+                    coverTapAction = CoverTapAction.fromStored(obj.optString("coverTapAction", d.coverTapAction.name))
+                )
+            }.getOrDefault(UiCustomizationConfig())
         }
     }
 }

@@ -2281,7 +2281,7 @@ private fun AiModelConfigSheet(
                         )
                     }
                     Text(
-                        text = "为避免共享安装包泄露开发者配额，Google Gemini 原生直连接口在此版本中保持预留状态，暂不发起外部请求。",
+                        text = "原生 Google 登录直连 Gemini 需要在开发者侧完成 GCP OAuth 客户端 ID、APK 签名 SHA-1 绑定及 Firebase 配置（google-services.json）。为避免安装包内提供不可用的登录按钮或泄露配额，本版本暂未启用原生 Google 认证通道。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )

@@ -135,10 +135,12 @@ import androidx.compose.ui.util.lerp
 import com.example.R
 import com.example.model.AudioBookmark
 import com.example.model.AuraPalette
+import com.example.model.CoverTapAction
 import com.example.model.LyricDocument
 import com.example.model.LyricSettings
 import com.example.model.RepeatMode
 import com.example.model.Track
+import com.example.model.UiCustomizationConfig
 import com.example.model.formatDuration
 import com.example.playback.PlaybackState
 import com.example.playback.formatPlaybackSpeedLabel
@@ -235,6 +237,7 @@ fun NowPlayingSheet(
     eqEnabled: Boolean,
     darkTheme: Boolean = true,
     visualEffectsEnhanced: Boolean = true,
+    uiCustomization: UiCustomizationConfig = UiCustomizationConfig(),
     artworkAlpha: Float = 1f,
     onActiveArtworkBoundsChanged: (Rect, Dp) -> Unit = { _, _ -> },
     onStageChanged: (NowPlayingStage) -> Unit = {},
@@ -538,33 +541,35 @@ fun NowPlayingSheet(
                             }
 
                             // Cover stage centered album/folder + spec header
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer { alpha = (1f - morphT * 1.4f).coerceIn(0f, 1f) }
-                            ) {
-                                Text(
-                                    text = if (isGeneralAudio) {
-                                        "普通音频 · ${track.folderPath.ifBlank { "本地音频" }}"
-                                    } else {
-                                        track.album.ifBlank { "正在播放" }
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ink.copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = track.technicalSpecLine,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = subInk,
-                                    maxLines = 1
-                                )
+                            if (uiCustomization.showNpAlbumHeader) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer { alpha = (1f - morphT * 1.4f).coerceIn(0f, 1f) }
+                                ) {
+                                    Text(
+                                        text = if (isGeneralAudio) {
+                                            "普通音频 · ${track.folderPath.ifBlank { "本地音频" }}"
+                                        } else {
+                                            track.album.ifBlank { "正在播放" }
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ink.copy(alpha = 0.88f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = track.technicalSpecLine,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = subInk,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        // Top-right button: AI Studio for Music, File Info Inspector for General Audio
+                        // Top-right button: AI Studio for Music (respects hideAllAiFeatures), File Info Inspector for General Audio
                         if (isGeneralAudio) {
                             Box(
                                 modifier = Modifier
@@ -582,7 +587,7 @@ fun NowPlayingSheet(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                        } else {
+                        } else if (uiCustomization.effectiveShowNpTopAi) {
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
@@ -599,6 +604,8 @@ fun NowPlayingSheet(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        } else {
+                            Spacer(modifier = Modifier.size(44.dp))
                         }
                     }
                 }
@@ -625,6 +632,10 @@ fun NowPlayingSheet(
                         positionMs = playbackState.positionMs,
                         darkTheme = darkTheme,
                         visualEffectsEnhanced = visualEffectsEnhanced,
+                        showCoverGlow = uiCustomization.showNpCoverGlow,
+                        showLyricPreviewPill = uiCustomization.showNpLyricPreviewPill,
+                        showAiInFlipCard = !uiCustomization.hideAllAiFeatures && !isGeneralAudio,
+                        coverTapAction = uiCustomization.coverTapAction,
                         artworkAlpha = if (isInternalMorphing) 0f else artworkAlpha,
                         skipDirection = lastSkipDirection,
                         onFullArtworkBoundsChanged = { rect ->
@@ -641,6 +652,10 @@ fun NowPlayingSheet(
                             lastSkipDirection = -1
                             onSkipPrevious()
                         },
+                        onTogglePlayPause = onTogglePlayPause,
+                        onOpenTrackInfo = { showTrackInfoDialog = true },
+                        onOpenAiStudio = onOpenAiStudio,
+                        onScrubHaptic = onScrubHaptic,
                         onTapLyricsPreview = {
                             if (isGeneralAudio) {
                                 showBookmarksDialog = true
@@ -738,6 +753,7 @@ fun NowPlayingSheet(
                     ) {
                         AnimatedContent(
                             targetState = track,
+                            contentKey = { it.id },
                             transitionSpec = {
                                 val dir = lastSkipDirection
                                 (slideInHorizontally { w -> dir * (w / 4) } + fadeIn()) togetherWith
@@ -785,99 +801,110 @@ fun NowPlayingSheet(
                                 isFavorite = track.isFavorite,
                                 contentDescription = stringResource(R.string.cd_favorite),
                                 inactiveTint = ink.copy(alpha = 0.78f),
+                                resetKey = track.id,
                                 onClick = { onToggleFavorite(track) },
                                 modifier = Modifier.testTag("now_playing_favorite")
                             )
                         }
                     }
 
-                    // Pro Audiophile / Spoken-Audio Utility Pills: Quality, Speed (extended to 3.0x for General Audio), A-B Loop, Sleep Timer
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 26.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QualityBadgePill(
-                            label = track.qualityBadge,
-                            isHiRes = track.isHiRes,
-                            isLossless = track.isLossless
-                        )
+                    // Pro Audiophile / Spoken-Audio Utility Pills (respecting UI customization)
+                    if (uiCustomization.hasAnyNpUtilityPill) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 26.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (uiCustomization.showNpQualityBadge) {
+                                QualityBadgePill(
+                                    label = track.qualityBadge,
+                                    isHiRes = track.isHiRes,
+                                    isLossless = track.isLossless
+                                )
+                            }
 
-                        Box {
-                            MiniStudioPill(
-                                text = formatPlaybackSpeedLabel(playbackState.playbackSpeed),
-                                active = abs(playbackState.playbackSpeed - 1.0f) > 0.01f,
-                                darkTheme = darkTheme,
-                                onClick = { showSpeedMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showSpeedMenu,
-                                onDismissRequest = { showSpeedMenu = false }
-                            ) {
-                                val speedOptions = if (isGeneralAudio) {
-                                    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
-                                } else {
-                                    listOf(0.75f, 0.9f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
-                                }
-                                speedOptions.forEach { spd ->
-                                    val isSelected = abs(playbackState.playbackSpeed - spd) < 0.02f
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "${formatPlaybackSpeedLabel(spd)} 倍速",
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        },
-                                        onClick = {
-                                            onSetSpeed(spd)
-                                            showSpeedMenu = false
-                                        }
+                            if (uiCustomization.showNpSpeedPill) {
+                                Box {
+                                    MiniStudioPill(
+                                        text = formatPlaybackSpeedLabel(playbackState.playbackSpeed),
+                                        active = abs(playbackState.playbackSpeed - 1.0f) > 0.01f,
+                                        darkTheme = darkTheme,
+                                        onClick = { showSpeedMenu = true }
                                     )
+                                    DropdownMenu(
+                                        expanded = showSpeedMenu,
+                                        onDismissRequest = { showSpeedMenu = false }
+                                    ) {
+                                        val speedOptions = if (isGeneralAudio) {
+                                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f)
+                                        } else {
+                                            listOf(0.75f, 0.9f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
+                                        }
+                                        speedOptions.forEach { spd ->
+                                            val isSelected = abs(playbackState.playbackSpeed - spd) < 0.02f
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = "${formatPlaybackSpeedLabel(spd)} 倍速",
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                },
+                                                onClick = {
+                                                    onSetSpeed(spd)
+                                                    showSpeedMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
 
-                        val abText = when {
-                            playbackState.abLoopStartMs != null && playbackState.abLoopEndMs != null -> "A-B 循环中"
-                            playbackState.abLoopStartMs != null -> "已设 A 点"
-                            else -> "A-B 复读"
-                        }
-                        MiniStudioPill(
-                            text = abText,
-                            active = playbackState.abLoopStartMs != null,
-                            darkTheme = darkTheme,
-                            onClick = onToggleAbLoop
-                        )
-
-                        Box {
-                            val sleepLabel = if (playbackState.sleepTimerRemainingMs > 0L) {
-                                "定时 ${playbackState.sleepTimerRemainingMs.formatDuration()}"
-                            } else {
-                                "定时"
+                            if (uiCustomization.showNpAbLoopPill) {
+                                val abText = when {
+                                    playbackState.abLoopStartMs != null && playbackState.abLoopEndMs != null -> "A-B 循环中"
+                                    playbackState.abLoopStartMs != null -> "已设 A 点"
+                                    else -> "A-B 复读"
+                                }
+                                MiniStudioPill(
+                                    text = abText,
+                                    active = playbackState.abLoopStartMs != null,
+                                    darkTheme = darkTheme,
+                                    onClick = onToggleAbLoop
+                                )
                             }
-                            MiniStudioPill(
-                                text = sleepLabel,
-                                active = playbackState.sleepTimerRemainingMs > 0L,
-                                darkTheme = darkTheme,
-                                onClick = { showSleepMenu = true }
-                            )
-                            DropdownMenu(
-                                expanded = showSleepMenu,
-                                onDismissRequest = { showSleepMenu = false }
-                            ) {
-                                listOf(0 to "关闭定时", 15 to "15 分钟后淡出", 30 to "30 分钟后淡出", 45 to "45 分钟后淡出", 60 to "60 分钟后淡出")
-                                    .forEach { (mins, label) ->
-                                        DropdownMenuItem(
-                                            text = { Text(label) },
-                                            onClick = {
-                                                onStartSleepTimer(mins)
-                                                showSleepMenu = false
-                                            }
-                                        )
+
+                            if (uiCustomization.showNpSleepTimerPill) {
+                                Box {
+                                    val sleepLabel = if (playbackState.sleepTimerRemainingMs > 0L) {
+                                        "定时 ${playbackState.sleepTimerRemainingMs.formatDuration()}"
+                                    } else {
+                                        "定时"
                                     }
+                                    MiniStudioPill(
+                                        text = sleepLabel,
+                                        active = playbackState.sleepTimerRemainingMs > 0L,
+                                        darkTheme = darkTheme,
+                                        onClick = { showSleepMenu = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = showSleepMenu,
+                                        onDismissRequest = { showSleepMenu = false }
+                                    ) {
+                                        listOf(0 to "关闭定时", 15 to "15 分钟后淡出", 30 to "30 分钟后淡出", 45 to "45 分钟后淡出", 60 to "60 分钟后淡出")
+                                            .forEach { (mins, label) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(label) },
+                                                    onClick = {
+                                                        onStartSleepTimer(mins)
+                                                        showSleepMenu = false
+                                                    }
+                                                )
+                                            }
+                                    }
+                                }
                             }
                         }
                     }
@@ -898,6 +925,7 @@ fun NowPlayingSheet(
                         positionMs = playbackState.positionMs,
                         durationMs = playbackState.durationMs.coerceAtLeast(track.durationMs),
                         darkTheme = darkTheme,
+                        showTimestamps = uiCustomization.showNpScrubberTime,
                         onSeekTo = onSeekTo,
                         onScrubHaptic = onScrubHaptic,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
@@ -965,12 +993,16 @@ fun NowPlayingSheet(
                                 )
                             }
                         } else {
-                            ShuffleOrderToggleButton(
-                                shuffleEnabled = playbackState.shuffleEnabled,
-                                activeInk = ink,
-                                inactiveInk = mutedInk,
-                                onToggle = onToggleShuffle
-                            )
+                            if (uiCustomization.showNpShuffleButton) {
+                                ShuffleOrderToggleButton(
+                                    shuffleEnabled = playbackState.shuffleEnabled,
+                                    activeInk = ink,
+                                    inactiveInk = mutedInk,
+                                    onToggle = onToggleShuffle
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(48.dp))
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -1116,52 +1148,57 @@ fun NowPlayingSheet(
                                 )
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .bouncyClickable(onClick = onCycleRepeat)
-                                    .testTag("transport_repeat"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val repeatActive = playbackState.repeatMode != RepeatMode.OFF
-                                val icon = if (playbackState.repeatMode == RepeatMode.ONE) {
-                                    Icons.Rounded.RepeatOne
-                                } else {
-                                    Icons.Rounded.Repeat
-                                }
-                                val repeatDotScale by animateFloatAsState(
-                                    targetValue = if (repeatActive) 1f else 0f,
-                                    animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
-                                    label = "repeat_dot_scale"
-                                )
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = stringResource(R.string.cd_repeat),
-                                    tint = if (repeatActive) ink else mutedInk,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                if (repeatDotScale > 0.02f) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 5.dp)
-                                            .size(4.dp)
-                                            .scale(repeatDotScale)
-                                            .clip(CircleShape)
-                                            .background(ink)
+                            if (uiCustomization.showNpRepeatButton) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(CircleShape)
+                                        .bouncyClickable(onClick = onCycleRepeat)
+                                        .testTag("transport_repeat"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val repeatActive = playbackState.repeatMode != RepeatMode.OFF
+                                    val icon = if (playbackState.repeatMode == RepeatMode.ONE) {
+                                        Icons.Rounded.RepeatOne
+                                    } else {
+                                        Icons.Rounded.Repeat
+                                    }
+                                    val repeatDotScale by animateFloatAsState(
+                                        targetValue = if (repeatActive) 1f else 0f,
+                                        animationSpec = spring(dampingRatio = 0.55f, stiffness = 320f),
+                                        label = "repeat_dot_scale"
                                     )
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = stringResource(R.string.cd_repeat),
+                                        tint = if (repeatActive) ink else mutedInk,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    if (repeatDotScale > 0.02f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 5.dp)
+                                                .size(4.dp)
+                                                .scale(repeatDotScale)
+                                                .clip(CircleShape)
+                                                .background(ink)
+                                        )
+                                    }
                                 }
+                            } else {
+                                Spacer(modifier = Modifier.size(48.dp))
                             }
                         }
                     }
 
-                    // Bottom Utility Action Deck (tailored separately for Music vs General Audio)
+                    // Bottom Utility Action Deck (tailored separately for Music vs General Audio & UI customization)
+                    if (isGeneralAudio || uiCustomization.hasAnyNpDeckButton) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 36.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (isGeneralAudio) {
@@ -1170,22 +1207,26 @@ fun NowPlayingSheet(
                             } else {
                                 Icons.Rounded.Repeat
                             }
-                            DeckToggleIcon(
-                                icon = repeatIcon,
-                                contentDescription = stringResource(R.string.cd_repeat),
-                                selected = playbackState.repeatMode != RepeatMode.OFF,
-                                darkTheme = darkTheme,
-                                onClick = onCycleRepeat,
-                                testTag = "deck_repeat_toggle"
-                            )
-                            DeckToggleIcon(
-                                icon = Icons.Rounded.Equalizer,
-                                contentDescription = stringResource(R.string.cd_open_equalizer),
-                                selected = eqEnabled,
-                                darkTheme = darkTheme,
-                                onClick = onOpenEqualizer,
-                                testTag = "deck_eq_button"
-                            )
+                            if (uiCustomization.showNpRepeatButton) {
+                                DeckToggleIcon(
+                                    icon = repeatIcon,
+                                    contentDescription = stringResource(R.string.cd_repeat),
+                                    selected = playbackState.repeatMode != RepeatMode.OFF,
+                                    darkTheme = darkTheme,
+                                    onClick = onCycleRepeat,
+                                    testTag = "deck_repeat_toggle"
+                                )
+                            }
+                            if (uiCustomization.showNpDeckEqButton) {
+                                DeckToggleIcon(
+                                    icon = Icons.Rounded.Equalizer,
+                                    contentDescription = stringResource(R.string.cd_open_equalizer),
+                                    selected = eqEnabled,
+                                    darkTheme = darkTheme,
+                                    onClick = onOpenEqualizer,
+                                    testTag = "deck_eq_button"
+                                )
+                            }
                             DeckToggleIcon(
                                 icon = if (audioBookmarks.isNotEmpty()) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = "时间书签",
@@ -1195,55 +1236,66 @@ fun NowPlayingSheet(
                                 onClick = { showBookmarksDialog = true },
                                 testTag = "deck_bookmarks_button"
                             )
-                            DeckToggleIcon(
-                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = stringResource(R.string.cd_toggle_queue),
-                                selected = stage == NowPlayingStage.QUEUE,
-                                darkTheme = darkTheme,
-                                onClick = {
-                                    stage = if (stage == NowPlayingStage.QUEUE) NowPlayingStage.COVER else NowPlayingStage.QUEUE
-                                },
-                                testTag = "deck_queue_toggle"
-                            )
+                            if (uiCustomization.showNpDeckQueueButton) {
+                                DeckToggleIcon(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = stringResource(R.string.cd_toggle_queue),
+                                    selected = stage == NowPlayingStage.QUEUE,
+                                    darkTheme = darkTheme,
+                                    onClick = {
+                                        stage = if (stage == NowPlayingStage.QUEUE) NowPlayingStage.COVER else NowPlayingStage.QUEUE
+                                    },
+                                    testTag = "deck_queue_toggle"
+                                )
+                            }
                         } else {
-                            DeckToggleIcon(
-                                icon = Icons.Rounded.Lyrics,
-                                contentDescription = stringResource(R.string.cd_toggle_lyrics),
-                                selected = stage == NowPlayingStage.LYRICS,
-                                darkTheme = darkTheme,
-                                onClick = {
-                                    stage = if (stage == NowPlayingStage.LYRICS) NowPlayingStage.COVER else NowPlayingStage.LYRICS
-                                },
-                                testTag = "deck_lyrics_toggle"
-                            )
-                            DeckToggleIcon(
-                                icon = Icons.Rounded.Equalizer,
-                                contentDescription = stringResource(R.string.cd_open_equalizer),
-                                selected = eqEnabled,
-                                darkTheme = darkTheme,
-                                onClick = onOpenEqualizer,
-                                testTag = "deck_eq_button"
-                            )
-                            DeckToggleIcon(
-                                icon = Icons.Rounded.AutoAwesome,
-                                contentDescription = stringResource(R.string.cd_open_ai_studio),
-                                selected = false,
-                                darkTheme = darkTheme,
-                                tintOverride = accentGold,
-                                onClick = onOpenAiStudio,
-                                testTag = "deck_ai_button"
-                            )
-                            DeckToggleIcon(
-                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = stringResource(R.string.cd_toggle_queue),
-                                selected = stage == NowPlayingStage.QUEUE,
-                                darkTheme = darkTheme,
-                                onClick = {
-                                    stage = if (stage == NowPlayingStage.QUEUE) NowPlayingStage.COVER else NowPlayingStage.QUEUE
-                                },
-                                testTag = "deck_queue_toggle"
-                            )
+                            if (uiCustomization.showNpDeckLyricsButton) {
+                                DeckToggleIcon(
+                                    icon = Icons.Rounded.Lyrics,
+                                    contentDescription = stringResource(R.string.cd_toggle_lyrics),
+                                    selected = stage == NowPlayingStage.LYRICS,
+                                    darkTheme = darkTheme,
+                                    onClick = {
+                                        stage = if (stage == NowPlayingStage.LYRICS) NowPlayingStage.COVER else NowPlayingStage.LYRICS
+                                    },
+                                    testTag = "deck_lyrics_toggle"
+                                )
+                            }
+                            if (uiCustomization.showNpDeckEqButton) {
+                                DeckToggleIcon(
+                                    icon = Icons.Rounded.Equalizer,
+                                    contentDescription = stringResource(R.string.cd_open_equalizer),
+                                    selected = eqEnabled,
+                                    darkTheme = darkTheme,
+                                    onClick = onOpenEqualizer,
+                                    testTag = "deck_eq_button"
+                                )
+                            }
+                            if (uiCustomization.effectiveShowNpDeckAi) {
+                                DeckToggleIcon(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    contentDescription = stringResource(R.string.cd_open_ai_studio),
+                                    selected = false,
+                                    darkTheme = darkTheme,
+                                    tintOverride = accentGold,
+                                    onClick = onOpenAiStudio,
+                                    testTag = "deck_ai_button"
+                                )
+                            }
+                            if (uiCustomization.showNpDeckQueueButton) {
+                                DeckToggleIcon(
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = stringResource(R.string.cd_toggle_queue),
+                                    selected = stage == NowPlayingStage.QUEUE,
+                                    darkTheme = darkTheme,
+                                    onClick = {
+                                        stage = if (stage == NowPlayingStage.QUEUE) NowPlayingStage.COVER else NowPlayingStage.QUEUE
+                                    },
+                                    testTag = "deck_queue_toggle"
+                                )
+                            }
                         }
+                    }
                     }
                 }
             }
@@ -1663,6 +1715,10 @@ private fun CoverArtworkStage(
     positionMs: Long,
     darkTheme: Boolean,
     visualEffectsEnhanced: Boolean,
+    showCoverGlow: Boolean = true,
+    showLyricPreviewPill: Boolean = true,
+    showAiInFlipCard: Boolean = true,
+    coverTapAction: CoverTapAction = CoverTapAction.FLIP_INFO,
     artworkAlpha: Float,
     skipDirection: Int,
     onFullArtworkBoundsChanged: (Rect) -> Unit,
@@ -1671,6 +1727,10 @@ private fun CoverArtworkStage(
     onDragCollapseEnd: (velocityY: Float, totalDragDownPx: Float) -> Unit,
     onSwipeNext: () -> Unit,
     onSwipePrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit = {},
+    onOpenTrackInfo: () -> Unit = {},
+    onOpenAiStudio: () -> Unit = {},
+    onScrubHaptic: () -> Unit = {},
     onTapLyricsPreview: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1678,6 +1738,33 @@ private fun CoverArtworkStage(
     val swipeSkipThresholdPx = with(density) { 84.dp.toPx() }
     val touchSlopPx = with(density) { 10.dp.toPx() }
     val coverDragX = remember { Animatable(0f) }
+
+    // Interactive cover tap press-spring, specular ripple pulse, and 3D Y-axis spec card flip
+    var isCoverFlipped by remember(track.id) { mutableStateOf(false) }
+    var isCoverPressed by remember { mutableStateOf(false) }
+    val tapFlash = remember { Animatable(0f) }
+    val flipRotationY by animateFloatAsState(
+        targetValue = if (isCoverFlipped) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = 260f
+        ),
+        label = "cover_flip_rotation"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (isCoverPressed) 0.962f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.58f,
+            stiffness = 480f
+        ),
+        label = "cover_tap_press_scale"
+    )
+
+    LaunchedEffect(coverTapAction) {
+        if (coverTapAction != CoverTapAction.FLIP_INFO && isCoverFlipped) {
+            isCoverFlipped = false
+        }
+    }
 
     val ink = if (darkTheme) Color.White else Color(0xFF151521)
     val pillBg = if (darkTheme) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.06f)
@@ -1714,7 +1801,7 @@ private fun CoverArtworkStage(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 32.dp)
-            .pointerInput(Unit) {
+            .pointerInput(track.id, coverTapAction) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var axis = CoverDragAxis.UNDECIDED
@@ -1724,12 +1811,15 @@ private fun CoverArtworkStage(
                     val recentSamples = ArrayDeque<Pair<Long, Float>>()
                     tracker.addPosition(down.uptimeMillis, Offset.Zero)
                     recordVerticalSample(recentSamples, down.uptimeMillis, 0f)
+                    isCoverPressed = true
                     scope.launch { coverDragX.stop() }
 
+                    try {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
+                            isCoverPressed = false
                             val vel = tracker.calculateVelocity()
                             when (axis) {
                                 CoverDragAxis.VERTICAL -> {
@@ -1745,8 +1835,10 @@ private fun CoverArtworkStage(
                                     val goPrev = dx > swipeSkipThresholdPx || vel.x > 700f
                                     scope.launch {
                                         if (goNext) {
+                                            isCoverFlipped = false
                                             onSwipeNext()
                                         } else if (goPrev) {
+                                            isCoverFlipped = false
                                             onSwipePrevious()
                                         }
                                         coverDragX.animateTo(
@@ -1758,7 +1850,21 @@ private fun CoverArtworkStage(
                                         )
                                     }
                                 }
-                                CoverDragAxis.UNDECIDED -> Unit
+                                CoverDragAxis.UNDECIDED -> {
+                                    if (!change.isConsumed && coverTapAction != CoverTapAction.NONE) {
+                                        onScrubHaptic()
+                                        scope.launch {
+                                            tapFlash.snapTo(1f)
+                                            tapFlash.animateTo(0f, tween(durationMillis = 420))
+                                        }
+                                        when (coverTapAction) {
+                                            CoverTapAction.FLIP_INFO -> isCoverFlipped = !isCoverFlipped
+                                            CoverTapAction.OPEN_LYRICS -> onTapLyricsPreview()
+                                            CoverTapAction.TOGGLE_PLAY_PAUSE -> onTogglePlayPause()
+                                            CoverTapAction.NONE -> Unit
+                                        }
+                                    }
+                                }
                             }
                             break
                         }
@@ -1773,9 +1879,11 @@ private fun CoverArtworkStage(
                             if (axis == CoverDragAxis.UNDECIDED) {
                                 if (abs(totalDy) > touchSlopPx && abs(totalDy) > abs(totalDx) * 1.15f) {
                                     axis = CoverDragAxis.VERTICAL
+                                    isCoverPressed = false
                                     onDragCollapseStart()
                                 } else if (abs(totalDx) > touchSlopPx && abs(totalDx) >= abs(totalDy)) {
                                     axis = CoverDragAxis.HORIZONTAL
+                                    isCoverPressed = false
                                 }
                             }
 
@@ -1793,6 +1901,9 @@ private fun CoverArtworkStage(
                                 CoverDragAxis.UNDECIDED -> Unit
                             }
                         }
+                    }
+                    } finally {
+                        isCoverPressed = false
                     }
                 }
             },
@@ -1822,7 +1933,7 @@ private fun CoverArtworkStage(
             contentAlignment = Alignment.Center
         ) {
             // Enhanced Dynamic Ambient Bloom Halo behind the album cover
-            if (visualEffectsEnhanced && artworkAlpha > 0.05f) {
+            if (showCoverGlow && visualEffectsEnhanced && artworkAlpha > 0.05f) {
                 val primaryGlow = Color(auraPalette.primaryHex)
                 val secondaryGlow = Color(auraPalette.secondaryHex)
                 val goldGlow = Color(auraPalette.glowHex)
@@ -1855,6 +1966,7 @@ private fun CoverArtworkStage(
 
             AnimatedContent(
                 targetState = track,
+                contentKey = { it.id },
                 transitionSpec = {
                     val dir = skipDirection
                     (slideInHorizontally(
@@ -1874,7 +1986,8 @@ private fun CoverArtworkStage(
                     .alpha(artworkAlpha),
                 label = "cover_track_carousel"
             ) { activeTrack ->
-                val interactiveScale = coverScale * (1f - abs(dragFraction) * 0.06f)
+                val interactiveScale = coverScale * pressScale * (1f - abs(dragFraction) * 0.06f)
+                val showingBack = flipRotationY > 90f
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1883,6 +1996,8 @@ private fun CoverArtworkStage(
                             scaleX = interactiveScale
                             scaleY = interactiveScale
                             rotationZ = dragFraction * 4.5f
+                            rotationY = flipRotationY
+                            cameraDistance = 14f * density.density
                         }
                         // Measure the ACTUAL scaled visual bounds so expand/collapse morph lands pixel-exact with ZERO jump!
                         .onGloballyPositioned { coords ->
@@ -1892,23 +2007,164 @@ private fun CoverArtworkStage(
                             }
                         }
                         .shadow(
-                            elevation = if (visualEffectsEnhanced) shadowElevation + 8.dp else shadowElevation,
+                            elevation = if (showCoverGlow && visualEffectsEnhanced) shadowElevation + 8.dp else shadowElevation,
                             shape = RoundedCornerShape(24.dp),
                             ambientColor = Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.55f else 0.28f),
                             spotColor = Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.68f else 0.34f)
                         )
+                        .testTag("now_playing_cover_interactive")
                 ) {
-                    TrackArtwork(
-                        artworkPath = activeTrack.artworkPath,
-                        albumArtUri = activeTrack.albumArtUri,
-                        contentDescription = stringResource(R.string.cd_album_art),
-                        cornerRadius = 24.dp,
-                        decodeSizePx = 768,
-                        holdLastArtwork = true,
-                        isGeneralAudio = activeTrack.isGeneralAudio,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (visualEffectsEnhanced) {
+                    if (!showingBack) {
+                        TrackArtwork(
+                            artworkPath = activeTrack.artworkPath,
+                            albumArtUri = activeTrack.albumArtUri,
+                            contentDescription = stringResource(R.string.cd_album_art),
+                            cornerRadius = 24.dp,
+                            decodeSizePx = 768,
+                            holdLastArtwork = true,
+                            isGeneralAudio = activeTrack.isGeneralAudio,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        // Flip Backface: Translucent Hi-Fi Acoustic Spec Card (un-mirrored!)
+                        val backBg = if (darkTheme) Color(0xFF141420).copy(alpha = 0.94f) else Color(0xFFFFFFFF).copy(alpha = 0.95f)
+                        val backBorder = Color(auraPalette.primaryHex).copy(alpha = 0.45f)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationY = 180f }
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.26f else 0.14f),
+                                            backBg
+                                        )
+                                    )
+                                )
+                                .border(1.dp, backBorder, RoundedCornerShape(24.dp))
+                                .padding(22.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "声学铭牌",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (darkTheme) Color.White.copy(alpha = 0.80f) else accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    QualityBadgePill(
+                                        label = activeTrack.qualityBadge,
+                                        isHiRes = activeTrack.isHiRes,
+                                        isLossless = activeTrack.isLossless
+                                    )
+                                }
+                                Text(
+                                    text = activeTrack.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${activeTrack.artist} · ${activeTrack.album.ifBlank { "未知专辑" }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "规格：${activeTrack.technicalSpecLine}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.88f)
+                                )
+                                Text(
+                                    text = "体积：${com.example.data.scanner.TrackDeduplicator.formatSizeMb(activeTrack.sizeBytes)} · 时长：${activeTrack.durationMs.formatDuration()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.78f)
+                                )
+                                Text(
+                                    text = "歌词：${if (!lyricDocument.isEmpty) "${lyricDocument.format.label} (${lyricDocument.sourceLabel})" else "暂无歌词"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ink.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "路径：${activeTrack.folderPath.ifBlank { "本地" }} / ${activeTrack.fileName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ink.copy(alpha = 0.62f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                MiniStudioPill(
+                                    text = "详细信息",
+                                    active = false,
+                                    darkTheme = darkTheme,
+                                    onClick = onOpenTrackInfo
+                                )
+                                if (!activeTrack.isGeneralAudio) {
+                                    MiniStudioPill(
+                                        text = "歌词舞台",
+                                        active = true,
+                                        darkTheme = darkTheme,
+                                        onClick = {
+                                            isCoverFlipped = false
+                                            onTapLyricsPreview()
+                                        }
+                                    )
+                                }
+                                if (showAiInFlipCard) {
+                                    MiniStudioPill(
+                                        text = "AI 导赏",
+                                        active = false,
+                                        darkTheme = darkTheme,
+                                        onClick = onOpenAiStudio
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Tactile specular pulse ring on cover tap
+                    if (tapFlash.value > 0.02f) {
+                        val p = tapFlash.value
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = 0.24f * p),
+                                            Color(auraPalette.primaryHex).copy(alpha = 0.14f * p),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = (2.2f * p).dp,
+                                    color = Color.White.copy(alpha = 0.65f * p),
+                                    shape = RoundedCornerShape(24.dp)
+                                )
+                        )
+                    }
+
+                    if (!showingBack && showCoverGlow && visualEffectsEnhanced) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2001,6 +2257,7 @@ private fun CoverArtworkStage(
             }
         }
 
+        if (showLyricPreviewPill) {
         Spacer(modifier = Modifier.height(18.dp))
 
         // Music mode -> 1-line lyric preview pill; General Audio mode -> timestamp bookmarks quick pill
@@ -2038,13 +2295,19 @@ private fun CoverArtworkStage(
                 }
             } else {
                 Text(
-                    text = activeLyricSnippet ?: "左右滑封面切歌 · 轻触开启逐字歌词舞台",
+                    text = activeLyricSnippet ?: when (coverTapAction) {
+                        CoverTapAction.FLIP_INFO -> "轻触封面翻转铭牌 · 左右滑动切歌"
+                        CoverTapAction.OPEN_LYRICS -> "轻触封面或此处开启逐字歌词舞台"
+                        CoverTapAction.TOGGLE_PLAY_PAUSE -> "轻触封面播放/暂停 · 点此看歌词"
+                        CoverTapAction.NONE -> "左右滑封面切歌 · 轻触开启逐字歌词舞台"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = ink.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
         }
     }
 }
@@ -2263,6 +2526,7 @@ private fun ElasticScrubber(
     positionMs: Long,
     durationMs: Long,
     darkTheme: Boolean,
+    showTimestamps: Boolean = true,
     onSeekTo: (Long) -> Unit,
     onScrubHaptic: () -> Unit,
     modifier: Modifier = Modifier
@@ -2331,22 +2595,24 @@ private fun ElasticScrubber(
                 .fillMaxWidth()
                 .graphicsLayer { scaleY = scrubberScaleY }
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = displayPosMs.formatDuration(),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isDragging) accentGold else ink.copy(alpha = 0.72f)
-            )
-            Text(
-                text = "-${(safeDuration - displayPosMs).coerceAtLeast(0L).formatDuration()}",
-                style = MaterialTheme.typography.labelSmall,
-                color = ink.copy(alpha = 0.56f)
-            )
+        if (showTimestamps) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = displayPosMs.formatDuration(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isDragging) accentGold else ink.copy(alpha = 0.72f)
+                )
+                Text(
+                    text = "-${(safeDuration - displayPosMs).coerceAtLeast(0L).formatDuration()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ink.copy(alpha = 0.56f)
+                )
+            }
         }
     }
 }

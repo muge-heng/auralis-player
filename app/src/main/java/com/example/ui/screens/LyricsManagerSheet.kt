@@ -68,11 +68,18 @@ import com.example.model.lyricFontScaleLabel
 import com.example.model.snapLyricFontScale
 import com.example.ui.components.blockUnderlyingTouches
 import com.example.ui.theme.EmeraldLossless
+import com.example.ui.theme.LocalAuralisLyricFontFamily
+import com.example.ui.theme.RubyAccent
 import com.example.ui.theme.adaptiveGoldColor
 import com.example.ui.theme.adaptiveLyricSourceColor
 import com.example.viewmodel.OnlineLyricSearchState
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private enum class LyricsManagerTab(val label: String) {
+    SEARCH_IMPORT("在线检索与导入"),
+    TYPOGRAPHY_OFFSET("排版与时间轴")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,10 +94,12 @@ fun LyricsManagerSheet(
     onSavePastedLyrics: (String) -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onUpdateLyricSettings: (LyricSettings) -> Unit,
+    onOpenFontSettings: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
+    var activeTab by remember(track.id) { mutableStateOf(LyricsManagerTab.SEARCH_IMPORT) }
     var queryTitle by remember(track.id) { mutableStateOf(track.title) }
     var queryArtist by remember(track.id) {
         mutableStateOf(if (track.artist == "未知艺术家") "" else track.artist)
@@ -100,6 +109,7 @@ fun LyricsManagerSheet(
     }
     var showRawEditor by remember { mutableStateOf(false) }
     var pastedText by remember(currentLyric.rawContent) { mutableStateOf(currentLyric.rawContent) }
+    val lyricFontFamily = LocalAuralisLyricFontFamily.current
 
     Column(
         modifier = Modifier
@@ -141,12 +151,49 @@ fun LyricsManagerSheet(
             }
         }
 
+        // Prominent 2-tab switcher so Cloud Lyric Search sits immediately at the top without scrolling
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LyricsManagerTab.entries.forEach { tab ->
+                val isSelected = activeTab == tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) RubyAccent else Color.Transparent
+                        )
+                        .clickable { activeTab = tab }
+                        .padding(vertical = 9.dp)
+                        .testTag("lyrics_manager_tab_${tab.name.lowercase()}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Typography (Font Weight & Scale) + Word-by-Word & Timing Offset Calibration Card
+            if (activeTab == LyricsManagerTab.TYPOGRAPHY_OFFSET) {
+            // Typography (Font Weight & Scale) + Word-by-Word & Timing Offset Calibration Card
             item {
                 Column(
                     modifier = Modifier
@@ -181,6 +228,14 @@ fun LyricsManagerSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        OutlinedButton(
+                            onClick = onOpenFontSettings,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("lyrics_manager_open_font_settings")
+                        ) {
+                            Text("切换字体", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
 
                     // Live Font Weight Preview Box
@@ -195,7 +250,7 @@ fun LyricsManagerSheet(
                             Text(
                                 text = currentLyric.lines.firstOrNull { it.text.isNotBlank() }?.text
                                     ?: "声波起伏间，字重清晰可见 · Auralis",
-                                fontFamily = FontFamily.SansSerif,
+                                fontFamily = lyricFontFamily,
                                 fontWeight = FontWeight(lyricSettings.fontWeight.coerceIn(300, 900)),
                                 fontSize = (20f * lyricSettings.fontScale).sp,
                                 lineHeight = (27f * lyricSettings.fontScale).sp,
@@ -401,8 +456,8 @@ fun LyricsManagerSheet(
                     }
                 }
             }
-
-            // 2. Multi-Source Cloud Lyric Search (NetEase / QQ Music / Kugou / LRCLIB / Aggregated)
+            } else {
+            // 1. Multi-Source Cloud Lyric Search (immediately prominent above the fold!)
             item {
                 Column(
                     modifier = Modifier
@@ -654,6 +709,7 @@ fun LyricsManagerSheet(
                         }
                     }
                 }
+            }
             }
 
             item { Spacer(modifier = Modifier.height(12.dp)) }

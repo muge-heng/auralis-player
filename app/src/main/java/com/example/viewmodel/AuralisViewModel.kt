@@ -13,6 +13,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiApiException
 import com.example.data.ai.AiTaskType
 import com.example.data.ai.DeepSeekChatClient
+import com.example.data.fonts.CachedGoogleFontInfo
+import com.example.data.fonts.DownloadableFontSpec
+import com.example.data.fonts.FontCatalog
+import com.example.data.fonts.FontManager
 import com.example.data.local.AuralisDatabase
 import com.example.data.local.ParsedSettingsBackup
 import com.example.data.local.PreferencesRepository
@@ -36,6 +40,7 @@ import com.example.model.AiConfig
 import com.example.model.AiErrorReport
 import com.example.model.AiSessionRuntimeState
 import com.example.model.AiSuggestedPlaylist
+import com.example.model.AppFontSourceType
 import com.example.model.AudioBookmark
 import com.example.model.AudioTransitionConfig
 import com.example.model.AuraPalette
@@ -44,7 +49,11 @@ import com.example.model.DangerZoneAction
 import com.example.model.DeletionGuardMode
 import com.example.model.EqPreset
 import com.example.model.EqState
+import com.example.model.FontConfig
+import com.example.model.FontDownloadChannel
+import com.example.model.FontSelection
 import com.example.model.HapticProfile
+import com.example.model.ImportedFontRecord
 import com.example.model.LibraryFilterFormat
 import com.example.model.LibrarySortOption
 import com.example.model.LyricDocument
@@ -62,6 +71,8 @@ import com.example.model.ScanFilterConfig
 import com.example.model.SmartLibrarySorter
 import com.example.model.Track
 import com.example.model.TrackMetadataOverride
+import com.example.model.UiCustomizationConfig
+import com.example.model.UiPreset
 import com.example.model.normalizeEqBands
 import com.example.playback.AcousticDspEngine
 import com.example.playback.HapticEngine
@@ -155,6 +166,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     private val aiChatDao = db.aiChatDao()
 
     private val prefs = PreferencesRepository(context)
+    val fontManager = FontManager(context)
     private val metadataExtractor = MetadataExtractor(context)
     private val scanner = LocalMusicScanner(context, metadataExtractor)
     private val onlineLyricClient = OnlineLyricClient()
@@ -226,6 +238,21 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     val trackMetadataOverrides: StateFlow<Map<String, TrackMetadataOverride>> = prefs.trackMetadataOverridesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val fontConfig: StateFlow<FontConfig> = prefs.fontConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FontConfig())
+
+    val uiCustomization: StateFlow<UiCustomizationConfig> = prefs.uiCustomizationFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiCustomizationConfig())
+
+    private val _downloadedCatalogFontIds = MutableStateFlow(fontManager.listDownloadedCatalogIds())
+    val downloadedCatalogFontIds: StateFlow<Set<String>> = _downloadedCatalogFontIds.asStateFlow()
+
+    private val _cachedGoogleFonts = MutableStateFlow(fontManager.listCachedGoogleFonts())
+    val cachedGoogleFonts: StateFlow<List<CachedGoogleFontInfo>> = _cachedGoogleFonts.asStateFlow()
+
+    private val _downloadingFontProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val downloadingFontProgress: StateFlow<Map<String, Float>> = _downloadingFontProgress.asStateFlow()
+
     private val _isBootDataReady = MutableStateFlow(false)
     val isBootDataReady: StateFlow<Boolean> = _isBootDataReady.asStateFlow()
 
@@ -244,7 +271,12 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val duplicateGroups: StateFlow<List<DuplicateTrackGroup>> = allTracks
-        .map { TrackDeduplicator.detectLibraryDuplicates(it) }
+        .map { TrackDeduplicator.detectLibraryDuplicates(it, includeZoneSplitResolved = false) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val resolvedSplitDuplicateGroups: StateFlow<List<DuplicateTrackGroup>> = allTracks
+        .map { TrackDeduplicator.detectZoneSplitGroups(it) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -2156,7 +2188,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
             }
 
             val directWrite = withContext(Dispatchers.IO) {
-                writePatchedAudioDirect(uri, outcome.patchedBytes)
+                writePatchedAudioDirect(uri, outcome.patchedBytes, req.lyricsText)
             }
             directWrite.fold(
                 onSuccess = {
@@ -2209,7 +2241,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val uri = Uri.parse(req.track.contentUri)
             val result = withContext(Dispatchers.IO) {
-                writePatchedAudioDirect(uri, req.outcome.patchedBytes)
+                writePatchedAudioDirect(uri, req.outcome.patchedBytes, req.lyricsText)
             }
             result.fold(
                 onSuccess = {
@@ -2228,7 +2260,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         if (targetUri == null) return
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                writePatchedAudioDirect(targetUri, req.patchedBytes)
+                writePatchedAudioDirect(targetUri, req.patchedBytes, req.lyricsText)
             }
             result.fold(
                 onSuccess = {
@@ -2242,32 +2274,82 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun writePatchedAudioDirect(uri: Uri, bytes: ByteArray): Result<Unit> = runCatching {
-        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(bytes)
-            out.flush()
-            return@runCatching
-        }
-        context.contentResolver.openFileDescriptor(uri, "rwt")?.use { pfd ->
-            java.io.FileOutputStream(pfd.fileDescriptor).use { fos ->
-                fos.channel.truncate(0)
-                fos.write(bytes)
-                fos.flush()
+    /**
+     * Writes patched audio bytes to [uri] with multi-mode fallback ("wt" -> "rwt" + truncate + fd.sync).
+     * If any provider throws a post-flush close exception (a known OEM/MediaStore FUSE quirk), we read
+     * back the container tag directly to verify whether the lyrics actually landed on disk before ever
+     * reporting failure to the user.
+     */
+    private fun writePatchedAudioDirect(
+        uri: Uri,
+        bytes: ByteArray,
+        expectedLyrics: String? = null
+    ): Result<Unit> {
+        var lastError: Throwable? = null
+
+        val wtResult = runCatching {
+            val out = context.contentResolver.openOutputStream(uri, "wt")
+                ?: error("无法获取 wt 写入流")
+            out.use {
+                it.write(bytes)
+                it.flush()
             }
-            return@runCatching
         }
-        error("无法获取音频文件写入流")
+        if (wtResult.isSuccess) return Result.success(Unit)
+        lastError = wtResult.exceptionOrNull()
+        if (!expectedLyrics.isNullOrBlank() && verifyUriHasBurnedLyrics(uri, expectedLyrics)) {
+            Log.w(TAG, "Audio write (wt) threw post-flush error, but read-back confirmed lyrics burned: ${lastError?.message}")
+            return Result.success(Unit)
+        }
+
+        // Only try rwt descriptor fallback when not blocked by explicit recoverable security consent
+        val isSecurityException = lastError is SecurityException ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && lastError is RecoverableSecurityException)
+        if (!isSecurityException) {
+            val rwtResult = runCatching {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "rwt")
+                    ?: error("无法获取 rwt 文件描述符")
+                pfd.use { fd ->
+                    java.io.FileOutputStream(fd.fileDescriptor).use { fos ->
+                        fos.channel.truncate(0L)
+                        fos.write(bytes)
+                        fos.flush()
+                        runCatching { fos.fd.sync() }
+                    }
+                }
+            }
+            if (rwtResult.isSuccess) return Result.success(Unit)
+            lastError = rwtResult.exceptionOrNull() ?: lastError
+            if (!expectedLyrics.isNullOrBlank() && verifyUriHasBurnedLyrics(uri, expectedLyrics)) {
+                Log.w(TAG, "Audio write (rwt) threw post-flush error, but read-back confirmed lyrics burned: ${lastError?.message}")
+                return Result.success(Unit)
+            }
+        }
+
+        return Result.failure(lastError ?: IllegalStateException("无法获取音频文件写入流"))
+    }
+
+    private fun verifyUriHasBurnedLyrics(uri: Uri, expectedLyrics: String): Boolean {
+        return runCatching {
+            val readBack = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@runCatching false
+            AudioLyricsTagWriter.verifyEmbeddedLyrics(readBack, expectedLyrics)
+        }.getOrDefault(false)
     }
 
     private suspend fun finalizeBurnSuccess(track: Track, lyricsText: String, outcome: AudioTagWriteOutcome) {
+        val uri = runCatching { Uri.parse(track.contentUri) }.getOrNull()
+        if (uri != null) {
+            runCatching { context.contentResolver.notifyChange(uri, null) }
+        }
         val updatedTrack = track.copy(embeddedLyrics = lyricsText)
-        trackDao.upsert(updatedTrack)
+        runCatching { trackDao.upsert(updatedTrack) }
         if (playbackState.value.currentTrack?.id == track.id) {
             playbackController.syncTrackMetadataUpdate(updatedTrack)
             loadLyricsForTrack(updatedTrack)
         }
         haptics.harmonicChime()
-        showBanner("已将歌词刻录到原音频「${track.title}」(${outcome.tagFieldLabel})")
+        showBanner("已将歌词刻录到原音频「${track.title}」(${outcome.tagFieldLabel})", StatusToastLevel.SUCCESS)
     }
 
     fun movePlaylistTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
@@ -2328,6 +2410,155 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     fun updateLyricSettings(settings: LyricSettings) = viewModelScope.launch {
         haptics.tickLight()
         prefs.updateLyricSettings(settings)
+    }
+
+    // =========================================================================
+    // Font Engine & UI Customization Actions (v1.1.0)
+    // =========================================================================
+
+    fun refreshFontInventories() {
+        _downloadedCatalogFontIds.value = fontManager.listDownloadedCatalogIds()
+        _cachedGoogleFonts.value = fontManager.listCachedGoogleFonts()
+    }
+
+    fun setFontSelection(target: String, selection: FontSelection) = viewModelScope.launch {
+        haptics.tickLight()
+        val current = prefs.fontConfigFlow.first()
+        val updated = when (target) {
+            "lyric" -> current.copy(lyricFont = selection, lyricFollowsAppFont = false)
+            "fallback" -> current.copy(offlineFallbackFont = selection)
+            else -> current.copy(appFont = selection)
+        }
+        fontManager.clearResolvedCache()
+        prefs.updateFontConfig(updated)
+    }
+
+    fun setLyricFollowsAppFont(follow: Boolean) = viewModelScope.launch {
+        haptics.tickLight()
+        val current = prefs.fontConfigFlow.first()
+        prefs.updateFontConfig(current.copy(lyricFollowsAppFont = follow))
+    }
+
+    fun setFontDownloadChannel(channel: FontDownloadChannel) = viewModelScope.launch {
+        haptics.tickLight()
+        val current = prefs.fontConfigFlow.first()
+        prefs.updateFontConfig(current.copy(downloadChannel = channel))
+    }
+
+    fun downloadCatalogFont(spec: DownloadableFontSpec) {
+        if (_downloadingFontProgress.value.containsKey(spec.id)) return
+        val channel = fontConfig.value.downloadChannel
+        viewModelScope.launch {
+            _downloadingFontProgress.update { it + (spec.id to 0.02f) }
+            val result = fontManager.downloadCatalogFont(spec, channel) { progress ->
+                _downloadingFontProgress.update { it + (spec.id to progress) }
+            }
+            _downloadingFontProgress.update { it - spec.id }
+            refreshFontInventories()
+            result.fold(
+                onSuccess = {
+                    haptics.harmonicChime()
+                    showBanner("已下载字体「${spec.displayName}」，点击即可应用", StatusToastLevel.SUCCESS)
+                },
+                onFailure = { err ->
+                    showBanner("字体下载失败（${channel.label}）：${err.localizedMessage ?: "请切换下载渠道重试"}")
+                }
+            )
+        }
+    }
+
+    fun deleteCatalogFont(fontId: String) = viewModelScope.launch {
+        fontManager.deleteCatalogFont(fontId)
+        refreshFontInventories()
+        val current = prefs.fontConfigFlow.first()
+        val next = current.copy(
+            appFont = if (current.appFont.sourceType == AppFontSourceType.DOWNLOADABLE && current.appFont.fontId == fontId) FontSelection() else current.appFont,
+            lyricFont = if (current.lyricFont.sourceType == AppFontSourceType.DOWNLOADABLE && current.lyricFont.fontId == fontId) FontSelection() else current.lyricFont,
+            offlineFallbackFont = if (current.offlineFallbackFont.sourceType == AppFontSourceType.DOWNLOADABLE && current.offlineFallbackFont.fontId == fontId) FontSelection() else current.offlineFallbackFont
+        )
+        if (next != current) prefs.updateFontConfig(next)
+        haptics.tickLight()
+    }
+
+    fun fetchAndCacheGoogleFont(familyName: String) {
+        val clean = familyName.trim()
+        if (clean.isEmpty()) return
+        val progressKey = "google_${FontCatalog.googleSlug(clean)}"
+        if (_downloadingFontProgress.value.containsKey(progressKey)) return
+        viewModelScope.launch {
+            _downloadingFontProgress.update { it + (progressKey to 0.05f) }
+            val result = fontManager.fetchAndCacheGoogleFont(clean) { p ->
+                _downloadingFontProgress.update { it + (progressKey to p) }
+            }
+            _downloadingFontProgress.update { it - progressKey }
+            refreshFontInventories()
+            result.fold(
+                onSuccess = {
+                    haptics.harmonicChime()
+                    showBanner("Google 字体「$clean」已自动缓存至本地，点击即可离线使用", StatusToastLevel.SUCCESS)
+                },
+                onFailure = { err ->
+                    showBanner("Google 字体加载失败：${err.localizedMessage ?: "离线时将自动回退至预设字体"}")
+                }
+            )
+        }
+    }
+
+    fun deleteGoogleFontCache(familyName: String?) = viewModelScope.launch {
+        fontManager.deleteGoogleFontCache(familyName)
+        refreshFontInventories()
+        val current = prefs.fontConfigFlow.first()
+        val next = current.copy(
+            appFont = if (current.appFont.sourceType == AppFontSourceType.GOOGLE_ONLINE &&
+                (familyName == null || current.appFont.fontId.equals(familyName, ignoreCase = true))
+            ) FontSelection() else current.appFont,
+            lyricFont = if (current.lyricFont.sourceType == AppFontSourceType.GOOGLE_ONLINE &&
+                (familyName == null || current.lyricFont.fontId.equals(familyName, ignoreCase = true))
+            ) FontSelection() else current.lyricFont
+        )
+        if (next != current) prefs.updateFontConfig(next)
+        showBanner("已清理 Google 字体本地缓存")
+    }
+
+    fun importLocalFont(uri: Uri) = viewModelScope.launch {
+        val result = fontManager.importLocalFont(uri)
+        result.fold(
+            onSuccess = { record ->
+                val current = prefs.fontConfigFlow.first()
+                prefs.updateFontConfig(
+                    current.copy(importedFonts = listOf(record) + current.importedFonts)
+                )
+                haptics.harmonicChime()
+                showBanner("已导入本地字体「${record.displayName}」", StatusToastLevel.SUCCESS)
+            },
+            onFailure = { err ->
+                showBanner(err.localizedMessage ?: "导入字体失败，请选择有效的 TTF/OTF/TTC 文件")
+            }
+        )
+    }
+
+    fun deleteImportedFont(record: ImportedFontRecord) = viewModelScope.launch {
+        fontManager.deleteImportedFont(record)
+        val current = prefs.fontConfigFlow.first()
+        val next = current.copy(
+            importedFonts = current.importedFonts.filterNot { it.id == record.id },
+            appFont = if (current.appFont.sourceType == AppFontSourceType.IMPORTED && current.appFont.fontId == record.id) FontSelection() else current.appFont,
+            lyricFont = if (current.lyricFont.sourceType == AppFontSourceType.IMPORTED && current.lyricFont.fontId == record.id) FontSelection() else current.lyricFont,
+            offlineFallbackFont = if (current.offlineFallbackFont.sourceType == AppFontSourceType.IMPORTED && current.offlineFallbackFont.fontId == record.id) FontSelection() else current.offlineFallbackFont
+        )
+        prefs.updateFontConfig(next)
+        haptics.tickLight()
+    }
+
+    fun updateUiCustomization(config: UiCustomizationConfig) = viewModelScope.launch {
+        haptics.tickLight()
+        prefs.updateUiCustomization(config)
+    }
+
+    fun applyUiPreset(preset: UiPreset) = viewModelScope.launch {
+        haptics.springImpact()
+        prefs.updateUiCustomization(UiCustomizationConfig.forPreset(preset))
+        showBanner("已切换界面预设：${preset.label}", StatusToastLevel.SUCCESS)
     }
 
     fun updateEqState(state: EqState) = viewModelScope.launch {

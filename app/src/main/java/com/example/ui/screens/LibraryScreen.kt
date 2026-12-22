@@ -169,6 +169,8 @@ fun LibraryScreen(
     onRestoreTrackMetadata: (Track) -> Unit = {},
     duplicateGroupCount: Int = 0,
     duplicateRedundantCount: Int = 0,
+    hideAllAiFeatures: Boolean = false,
+    showFormatChips: Boolean = true,
     onOpenDuplicateManager: () -> Unit = {},
     onOpenAiStudio: () -> Unit,
     contentBottomPadding: Int
@@ -246,6 +248,7 @@ fun LibraryScreen(
                     onSmartScan = onRequestSmartScan,
                     onImportAudio = onImportAudioFiles,
                     onImportFolder = onImportFolder,
+                    hideAllAiFeatures = hideAllAiFeatures,
                     onOpenAi = onOpenAiStudio,
                     onHideBanner = onHideHeroBanner
                 )
@@ -285,11 +288,13 @@ fun LibraryScreen(
                         ) {
                             Icon(Icons.Rounded.Radar, contentDescription = "智能扫描", tint = RubyAccent)
                         }
-                        IconButton(
-                            onClick = onOpenAiStudio,
-                            modifier = Modifier.testTag("compact_open_ai")
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI 导赏", tint = adaptiveGoldColor())
+                        if (!hideAllAiFeatures) {
+                            IconButton(
+                                onClick = onOpenAiStudio,
+                                modifier = Modifier.testTag("compact_open_ai")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI 导赏", tint = adaptiveGoldColor())
+                            }
                         }
                     }
                 }
@@ -676,16 +681,18 @@ fun LibraryScreen(
                         }
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(LibraryFilterFormat.entries) { fmt ->
-                                FilterChip(
-                                    selected = formatFilter == fmt,
-                                    onClick = { onFormatFilterChange(fmt) },
-                                    label = { Text(fmt.label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            if (showFormatChips) {
+                                items(LibraryFilterFormat.entries) { fmt ->
+                                    FilterChip(
+                                        selected = formatFilter == fmt,
+                                        onClick = { onFormatFilterChange(fmt) },
+                                        label = { Text(fmt.label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
                                     )
-                                )
+                                }
                             }
                             if (selectedAlbum != null) {
                                 item(key = "chip_selected_album") {
@@ -1283,6 +1290,7 @@ private fun StudioHeroBanner(
     onSmartScan: () -> Unit,
     onImportAudio: () -> Unit,
     onImportFolder: () -> Unit,
+    hideAllAiFeatures: Boolean = false,
     onOpenAi: () -> Unit,
     onHideBanner: () -> Unit
 ) {
@@ -1341,29 +1349,31 @@ private fun StudioHeroBanner(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable(onClick = onOpenAi)
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
-                            .testTag("hero_ai_studio_chip")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    if (!hideAllAiFeatures) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable(onClick = onOpenAi)
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                                .testTag("hero_ai_studio_chip")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = ChampagneGold,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "AI 导赏",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "AI 导赏",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                     Box(

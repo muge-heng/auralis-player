@@ -507,24 +507,25 @@ class ExampleUnitTest {
 
     @Test
     fun appVersionInfoTracksSemanticVersionAndPreReleaseOrigin() {
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.0.2", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.0.3", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
         assertEquals("0.9.0", com.example.model.AppVersionInfo.FIRST_PUBLIC_VERSION)
-        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 14)
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
-        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
-        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
-        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
-        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
-        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
-        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
-        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
-        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
-        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
-        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
-        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
-        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
-        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
+        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 15)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
+        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
+        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
+        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
+        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
+        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
+        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
+        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
+        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
+        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
+        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
+        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
+        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
+        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[14].version)
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_NOTE.contains("GitHub"))
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_MILESTONES.size >= 3)
     }
@@ -904,10 +905,10 @@ class ExampleUnitTest {
         assertEquals(2, com.example.ui.components.computeLiquidNavTargetIndex(250f, 400f, 4))
         assertEquals(3, com.example.ui.components.computeLiquidNavTargetIndex(450f, 400f, 4))
 
-        // Liquid Glass is the default nav bar & v1.0.3 is active
+        // Liquid Glass is the default nav bar & v1.1.0 is active
         assertEquals(com.example.model.NavBarStyle.FLOATING_GLASS, com.example.model.NavBarStyle.entries.first())
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
 
         // Light-mode deep amber-gold must be substantially darker (higher contrast on light canvas) than dark-mode ChampagneGold
         val darkGoldLum = com.example.ui.theme.ChampagneGold.red * 0.299f +
@@ -1590,9 +1591,9 @@ class ExampleUnitTest {
 
     @Test
     fun v103DefaultsAndAutoPreampHeadroomPreventClipping() {
-        // 1. v1.0.3 out-of-the-box visual & transition defaults
+        // 1. Visual effects & crossfade defaults (elastic lyric bounce changed to default OFF in v1.1.0)
         assertTrue(com.example.data.local.SettingsBackupSnapshot().visualEffectsEnhanced)
-        assertTrue(LyricSettings().enableElasticLyricWave)
+        assertFalse(LyricSettings().enableElasticLyricWave)
         val defaultTransition = com.example.model.AudioTransitionConfig()
         assertEquals(com.example.model.AudioTransitionMode.CROSSFADE, defaultTransition.mode)
         assertEquals(5000, defaultTransition.durationMs)
@@ -1617,7 +1618,163 @@ class ExampleUnitTest {
             List(EQ_BAND_COUNT) { 12f },
             bassBoostPercent = 100
         )
-        assertEquals(-10f, extremeHeadroom, 0.001f)
+        assertEquals(-9.8f, extremeHeadroom, 0.01f)
+    }
+
+    @Test
+    fun v110DuplicateZoneSplitClearsActiveConflicts() {
+        fun sample(id: String, codec: String, lossless: Boolean, bitrate: Int, isGeneral: Boolean) = Track(
+            id = id,
+            contentUri = "content://media/$id",
+            title = "雪中的心愿",
+            artist = "星瞳",
+            album = "冬日辑",
+            durationMs = 215_000L,
+            sizeBytes = if (lossless) 54_000_000L else 4_800_000L,
+            folderPath = "Music",
+            fileName = "wish.$codec",
+            mimeType = if (lossless) "audio/flac" else "audio/mpeg",
+            codecLabel = codec,
+            bitrateKbps = bitrate,
+            sampleRateHz = if (lossless) 96000 else 44100,
+            bitDepth = if (lossless) 24 else 16,
+            isLossless = lossless,
+            isHiRes = lossless,
+            isGeneralAudio = isGeneral
+        )
+
+        val flacMusic = sample("f1", "FLAC", true, 2100, isGeneral = false)
+        val mp3Music = sample("m1", "MP3", false, 320, isGeneral = false)
+        val mp3Demoted = mp3Music.copy(isGeneralAudio = true)
+
+        // Before split: both in Music Zone -> active conflict
+        val beforeSplit = com.example.data.scanner.TrackDeduplicator.detectLibraryDuplicates(listOf(flacMusic, mp3Music))
+        assertEquals(1, beforeSplit.size)
+        assertTrue(com.example.data.scanner.TrackDeduplicator.detectZoneSplitGroups(listOf(flacMusic, mp3Music)).isEmpty())
+
+        // After "高质留音乐区，其余转普通音频区": 0 active conflicts, 1 resolved split group
+        val afterSplit = com.example.data.scanner.TrackDeduplicator.detectLibraryDuplicates(listOf(flacMusic, mp3Demoted))
+        assertTrue("Split group must NOT remain as an active conflict", afterSplit.isEmpty())
+        val splitGroups = com.example.data.scanner.TrackDeduplicator.detectZoneSplitGroups(listOf(flacMusic, mp3Demoted))
+        assertEquals(1, splitGroups.size)
+        assertTrue(splitGroups.first().isResolvedByZoneSplit)
+        assertEquals("f1", splitGroups.first().bestTrack.id)
+
+        // Three copies (2 in Music + 1 in General) -> STILL an active conflict until only 1 remains in Music
+        val flacSecond = sample("f2", "FLAC", true, 1411, isGeneral = false)
+        val partialSplit = com.example.data.scanner.TrackDeduplicator.detectLibraryDuplicates(listOf(flacMusic, flacSecond, mp3Demoted))
+        assertEquals(1, partialSplit.size)
+    }
+
+    @Test
+    fun v110LyricsBurnVerificationSucceedsEvenWithLargeFlacArtworkPadding() {
+        val lyrics = "[00:01.00]第一句歌词\n[00:05.00]第二句歌词"
+        // Construct a minimal FLAC with a 600KB PICTURE block (type 6) BEFORE audio stream
+        val picPayload = ByteArray(600 * 1024) { 0x11 }
+        val streamInfoPayload = ByteArray(34)
+        val baos = java.io.ByteArrayOutputStream()
+        baos.write("fLaC".toByteArray(Charsets.ISO_8859_1))
+        // STREAMINFO (type 0, not last)
+        baos.write(0x00)
+        baos.write(byteArrayOf(0, 0, 34))
+        baos.write(streamInfoPayload)
+        // PICTURE (type 6, last)
+        val pLen = picPayload.size
+        baos.write(0x80 or 6)
+        baos.write(byteArrayOf(((pLen ushr 16) and 0xFF).toByte(), ((pLen ushr 8) and 0xFF).toByte(), (pLen and 0xFF).toByte()))
+        baos.write(picPayload)
+        // Dummy audio frames
+        baos.write(ByteArray(64) { 0x55 })
+
+        val outcome = com.example.data.lyrics.AudioLyricsTagWriter.embedLyrics(
+            originalBytes = baos.toByteArray(),
+            lyricsText = lyrics,
+            fileName = "big_art.flac",
+            mimeType = "audio/flac"
+        ).getOrThrow()
+        assertTrue(com.example.data.lyrics.AudioLyricsTagWriter.verifyEmbeddedLyrics(outcome.patchedBytes, lyrics))
+        assertFalse(com.example.data.lyrics.AudioLyricsTagWriter.verifyEmbeddedLyrics(outcome.patchedBytes, "wrong lyrics"))
+
+        // Bare MP3 round-trip check
+        val bareMp3 = ByteArray(128).also {
+            it[0] = 0xFF.toByte(); it[1] = 0xFB.toByte()
+        }
+        val mp3Out = com.example.data.lyrics.AudioLyricsTagWriter.embedLyrics(
+            originalBytes = bareMp3,
+            lyricsText = lyrics,
+            fileName = "track.mp3",
+            mimeType = "audio/mpeg"
+        ).getOrThrow()
+        assertTrue(com.example.data.lyrics.AudioLyricsTagWriter.verifyEmbeddedLyrics(mp3Out.patchedBytes, lyrics))
+    }
+
+    @Test
+    fun v110FontCatalogUiPresetsAndBackupRoundTripAreConsistent() {
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00, 0x00)))
+        assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader("OTTO".toByteArray()))
+        assertFalse(com.example.data.fonts.FontCatalog.isValidFontHeader("<!DO".toByteArray()))
+
+        val css = """
+            @font-face {
+              font-family: 'Noto Sans SC';
+              src: url(https://fonts.gstatic.com/s/notosanssc/v41/test.ttf) format('truetype');
+            }
+        """.trimIndent()
+        assertEquals(
+            "https://fonts.gstatic.com/s/notosanssc/v41/test.ttf",
+            com.example.data.fonts.FontCatalog.extractFontUrlFromGoogleCss(css)
+        )
+
+        val lxgw = com.example.data.fonts.FontCatalog.DOWNLOADABLE_FONTS.first { it.id == "lxgw_wenkai" }
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.JSDELIVR).contains("cdn.jsdelivr.net"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.FASTLY).contains("fastly.jsdelivr.net"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GCORE).contains("gcore.jsdelivr.net"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GITHUB_RAW).contains("raw.githubusercontent.com"))
+
+        val noAi = com.example.model.UiCustomizationConfig.presetNoAi()
+        assertTrue(noAi.hideAllAiFeatures)
+        assertFalse(noAi.effectiveShowNpTopAi)
+        assertFalse(noAi.effectiveShowNpDeckAi)
+        assertEquals(com.example.model.UiPreset.NO_AI, noAi.matchingPreset())
+        assertEquals(com.example.model.UiPreset.MINIMAL, com.example.model.UiCustomizationConfig.presetMinimal().matchingPreset())
+        assertEquals(com.example.model.UiPreset.HIFI, com.example.model.UiCustomizationConfig.presetHiFi().matchingPreset())
+
+        val snapshot = com.example.data.local.SettingsBackupSnapshot(
+            fontConfig = com.example.model.FontConfig(
+                appFont = com.example.model.FontSelection(
+                    sourceType = com.example.model.AppFontSourceType.GOOGLE_ONLINE,
+                    fontId = "Noto Sans SC",
+                    displayName = "Noto Sans SC"
+                ),
+                lyricFollowsAppFont = false,
+                lyricFont = com.example.model.FontSelection(
+                    sourceType = com.example.model.AppFontSourceType.BUILT_IN,
+                    fontId = "serif",
+                    displayName = "经典衬线体"
+                ),
+                offlineFallbackFont = com.example.model.FontSelection(
+                    sourceType = com.example.model.AppFontSourceType.BUILT_IN,
+                    fontId = "system",
+                    displayName = "系统默认字体"
+                ),
+                downloadChannel = com.example.model.FontDownloadChannel.GCORE
+            ),
+            uiCustomization = noAi.copy(
+                coverTapAction = com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE,
+                showNpSleepTimerPill = false
+            )
+        )
+        val encoded = com.example.data.local.SettingsBackupCodec.encode(snapshot)
+        val decoded = com.example.data.local.SettingsBackupCodec.decode(encoded).getOrThrow().snapshot
+        assertEquals("Noto Sans SC", decoded.fontConfig.appFont.fontId)
+        assertFalse(decoded.fontConfig.lyricFollowsAppFont)
+        assertEquals("serif", decoded.fontConfig.lyricFont.fontId)
+        assertEquals("system", decoded.fontConfig.offlineFallbackFont.fontId)
+        assertEquals(com.example.model.FontDownloadChannel.GCORE, decoded.fontConfig.downloadChannel)
+        assertTrue(decoded.uiCustomization.hideAllAiFeatures)
+        assertEquals(com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE, decoded.uiCustomization.coverTapAction)
+        assertFalse(decoded.uiCustomization.showNpSleepTimerPill)
     }
 }
 

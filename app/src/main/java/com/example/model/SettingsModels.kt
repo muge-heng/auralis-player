@@ -294,7 +294,7 @@ data class LyricSettings(
     val activeOnlineSource: LyricSource = LyricSource.ALL,
     val enableLyricBlur: Boolean = true,
     val enableImmersiveLyrics: Boolean = false,
-    val enableElasticLyricWave: Boolean = true
+    val enableElasticLyricWave: Boolean = false
 ) {
     val fontWeightLabel: String
         get() = when {
@@ -534,6 +534,214 @@ enum class DangerZoneAction(
         step1Preserved = "仅保留手机存储中的本地音频原文件，绝不会删除或修改你的磁盘文件。",
         step2FinalWarning = "最高级别危险确认：此操作将彻底重置整个应用内数据且不可恢复！确认继续一键清除所有数据？"
     )
+}
+
+// =========================================================================
+// Font Engine Models (v1.1.0)
+// =========================================================================
+
+enum class AppFontSourceType(val label: String) {
+    BUILT_IN("内置预设"),
+    DOWNLOADABLE("开源字体"),
+    GOOGLE_ONLINE("Google 字体"),
+    IMPORTED("本地导入");
+
+    companion object {
+        fun fromStored(raw: String?): AppFontSourceType {
+            if (raw.isNullOrBlank()) return BUILT_IN
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BUILT_IN
+        }
+    }
+}
+
+enum class FontDownloadChannel(
+    val label: String,
+    val subtitle: String
+) {
+    JSDELIVR("jsDelivr CDN", "全球加速节点，默认推荐"),
+    FASTLY("Fastly 镜像", "备用 jsDelivr Fastly 线路"),
+    GCORE("GCore 镜像", "亚太及国内访问常更稳定"),
+    GITHUB_RAW("GitHub Raw", "官方源码直连（需良好网络）");
+
+    companion object {
+        fun fromStored(raw: String?): FontDownloadChannel {
+            if (raw.isNullOrBlank()) return JSDELIVR
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: JSDELIVR
+        }
+    }
+}
+
+data class FontSelection(
+    val sourceType: AppFontSourceType = AppFontSourceType.BUILT_IN,
+    /**
+     * Built-in key: "default", "system", "serif", "mono"
+     * Downloadable key: font catalog id (e.g. "lxgw_wenkai", "noto_sans_sc", "noto_serif_sc", "smiley_sans")
+     * Google Online key: Google Font family name (e.g. "Noto Sans SC", "Inter", "Ma Shan Zheng")
+     * Imported key: local file id saved in filesDir/fonts/
+     */
+    val fontId: String = "default",
+    val displayName: String = "Auralis 默认"
+) {
+    val isDefault: Boolean
+        get() = sourceType == AppFontSourceType.BUILT_IN && fontId == "default"
+}
+
+data class ImportedFontRecord(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val localPath: String,
+    val sizeBytes: Long,
+    val addedAtMs: Long = 0L
+)
+
+data class FontConfig(
+    val appFont: FontSelection = FontSelection(),
+    val lyricFollowsAppFont: Boolean = true,
+    val lyricFont: FontSelection = FontSelection(),
+    val offlineFallbackFont: FontSelection = FontSelection(),
+    val downloadChannel: FontDownloadChannel = FontDownloadChannel.JSDELIVR,
+    val importedFonts: List<ImportedFontRecord> = emptyList()
+) {
+    val effectiveLyricFont: FontSelection
+        get() = if (lyricFollowsAppFont) appFont else lyricFont
+}
+
+// =========================================================================
+// UI Customization & Presets (v1.1.0)
+// =========================================================================
+
+enum class CoverTapAction(
+    val label: String,
+    val shortLabel: String,
+    val subtitle: String
+) {
+    FLIP_INFO("翻转声学铭牌", "铭牌翻转", "轻触封面 3D 翻面查看规格、码率与文件路径"),
+    OPEN_LYRICS("进入歌词舞台", "歌词舞台", "轻触封面直接展开逐字歌词舞台"),
+    TOGGLE_PLAY_PAUSE("播放 / 暂停", "播放暂停", "轻触封面快速切换播放与暂停状态"),
+    NONE("无操作", "无操作", "关闭封面点击动作，仅保留左右滑动切歌与下滑收起");
+
+    companion object {
+        fun fromStored(raw: String?): CoverTapAction {
+            if (raw.isNullOrBlank()) return FLIP_INFO
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FLIP_INFO
+        }
+    }
+}
+
+enum class UiPreset(
+    val label: String,
+    val subtitle: String
+) {
+    FLAGSHIP("完整旗舰", "保留全部 AI、声学工具胶囊、动态光晕与控制按钮"),
+    NO_AI("无 AI 纯净", "彻底隐藏全部 AI 入口，仅保留纯粹本地高保真播放"),
+    MINIMAL("极简播放", "隐藏 AI 与非核心辅助按钮，只留封面、进度与核心播控"),
+    HIFI("发烧声学", "无 AI 干扰，突出音质规格、EQ 调音、倍速与 A-B 复读"),
+    CUSTOM("自定义", "当前为手动调整的个性开关组合")
+}
+
+data class UiCustomizationConfig(
+    val hideAllAiFeatures: Boolean = false,
+    val showNpAlbumHeader: Boolean = true,
+    val showNpTopAiButton: Boolean = true,
+    val showNpQualityBadge: Boolean = true,
+    val showNpSpeedPill: Boolean = true,
+    val showNpAbLoopPill: Boolean = true,
+    val showNpSleepTimerPill: Boolean = true,
+    val showNpLyricPreviewPill: Boolean = true,
+    val showNpCoverGlow: Boolean = true,
+    val showNpShuffleButton: Boolean = true,
+    val showNpRepeatButton: Boolean = true,
+    val showNpDeckLyricsButton: Boolean = true,
+    val showNpDeckEqButton: Boolean = true,
+    val showNpDeckAiButton: Boolean = true,
+    val showNpDeckQueueButton: Boolean = true,
+    val showNpScrubberTime: Boolean = true,
+    val showMiniPlayerQualityBadge: Boolean = true,
+    val showLibraryFormatChips: Boolean = true,
+    val coverTapAction: CoverTapAction = CoverTapAction.FLIP_INFO
+) {
+    val effectiveShowNpTopAi: Boolean
+        get() = !hideAllAiFeatures && showNpTopAiButton
+
+    val effectiveShowNpDeckAi: Boolean
+        get() = !hideAllAiFeatures && showNpDeckAiButton
+
+    val hasAnyNpUtilityPill: Boolean
+        get() = showNpQualityBadge || showNpSpeedPill || showNpAbLoopPill || showNpSleepTimerPill
+
+    val hasAnyNpDeckButton: Boolean
+        get() = showNpDeckLyricsButton || showNpDeckEqButton || effectiveShowNpDeckAi || showNpDeckQueueButton
+
+    fun matchingPreset(): UiPreset = when (this) {
+        presetFlagship() -> UiPreset.FLAGSHIP
+        presetNoAi() -> UiPreset.NO_AI
+        presetMinimal() -> UiPreset.MINIMAL
+        presetHiFi() -> UiPreset.HIFI
+        else -> UiPreset.CUSTOM
+    }
+
+    companion object {
+        fun presetFlagship(): UiCustomizationConfig = UiCustomizationConfig()
+
+        fun presetNoAi(): UiCustomizationConfig = UiCustomizationConfig(
+            hideAllAiFeatures = true,
+            showNpTopAiButton = false,
+            showNpDeckAiButton = false
+        )
+
+        fun presetMinimal(): UiCustomizationConfig = UiCustomizationConfig(
+            hideAllAiFeatures = true,
+            showNpAlbumHeader = false,
+            showNpTopAiButton = false,
+            showNpQualityBadge = false,
+            showNpSpeedPill = false,
+            showNpAbLoopPill = false,
+            showNpSleepTimerPill = false,
+            showNpLyricPreviewPill = false,
+            showNpCoverGlow = false,
+            showNpShuffleButton = false,
+            showNpRepeatButton = false,
+            showNpDeckLyricsButton = true,
+            showNpDeckEqButton = false,
+            showNpDeckAiButton = false,
+            showNpDeckQueueButton = true,
+            showNpScrubberTime = true,
+            showMiniPlayerQualityBadge = false,
+            showLibraryFormatChips = false,
+            coverTapAction = CoverTapAction.OPEN_LYRICS
+        )
+
+        fun presetHiFi(): UiCustomizationConfig = UiCustomizationConfig(
+            hideAllAiFeatures = true,
+            showNpAlbumHeader = true,
+            showNpTopAiButton = false,
+            showNpQualityBadge = true,
+            showNpSpeedPill = true,
+            showNpAbLoopPill = true,
+            showNpSleepTimerPill = false,
+            showNpLyricPreviewPill = true,
+            showNpCoverGlow = true,
+            showNpShuffleButton = true,
+            showNpRepeatButton = true,
+            showNpDeckLyricsButton = true,
+            showNpDeckEqButton = true,
+            showNpDeckAiButton = false,
+            showNpDeckQueueButton = true,
+            showNpScrubberTime = true,
+            showMiniPlayerQualityBadge = true,
+            showLibraryFormatChips = true,
+            coverTapAction = CoverTapAction.FLIP_INFO
+        )
+
+        fun forPreset(preset: UiPreset): UiCustomizationConfig = when (preset) {
+            UiPreset.FLAGSHIP -> presetFlagship()
+            UiPreset.NO_AI -> presetNoAi()
+            UiPreset.MINIMAL -> presetMinimal()
+            UiPreset.HIFI -> presetHiFi()
+            UiPreset.CUSTOM -> UiCustomizationConfig()
+        }
+    }
 }
 
 

@@ -47,6 +47,13 @@ data class DuplicateTrackGroup(
     val musicZoneCount: Int
         get() = tracks.count { !it.isGeneralAudio }
 
+    /**
+     * True when the user already resolved this duplicate song by keeping exactly one copy in the
+     * Music Zone and moving the remaining copy/copies into the General Audio Zone.
+     */
+    val isResolvedByZoneSplit: Boolean
+        get() = musicZoneCount == 1 && tracks.size >= 2
+
     val redundantCount: Int
         get() = (tracks.size - 1).coerceAtLeast(0)
 }
@@ -364,13 +371,19 @@ object TrackDeduplicator {
     }
 
     /**
-     * Scans the entire existing library and clusters all duplicate versions of the same song
+     * Scans the entire existing library and clusters duplicate versions of the same song
      * into sorted [DuplicateTrackGroup]s (highest acoustic quality first).
+     *
+     * By default ([includeZoneSplitResolved] = false), groups where the user has already chosen
+     * "高质留音乐区，其余转普通音频区" (exactly 1 copy in Music Zone, others demoted to General Audio)
+     * are treated as **resolved** and no longer surfaced as active conflicts.
      */
-    fun detectLibraryDuplicates(tracks: List<Track>): List<DuplicateTrackGroup> {
+    fun detectLibraryDuplicates(
+        tracks: List<Track>,
+        includeZoneSplitResolved: Boolean = false
+    ): List<DuplicateTrackGroup> {
         if (tracks.size < 2) return emptyList()
 
-        // Bucket by normalized title first for fast O(N) grouping, then verify with areSameSong
         val visited = BooleanArray(tracks.size)
         val groups = mutableListOf<DuplicateTrackGroup>()
 
@@ -389,6 +402,12 @@ object TrackDeduplicator {
             }
 
             if (cluster.size >= 2) {
+                val musicCount = cluster.count { !it.isGeneralAudio }
+                if (!includeZoneSplitResolved && musicCount <= 1) {
+                    // Already separated into Music Zone (1 copy) + General Audio Zone backup(s),
+                    // or all copies reside strictly in General Audio Zone -> not an active conflict.
+                    continue
+                }
                 val scores = cluster.associate { it.id to computeQualityScore(it) }
                 val sorted = cluster.sortedWith(
                     compareByDescending<Track> { scores[it.id] ?: 0 }
@@ -420,5 +439,15 @@ object TrackDeduplicator {
                 .thenByDescending { it.tracks.size }
                 .thenBy { it.displayTitle.lowercase(Locale.ROOT) }
         )
+    }
+
+    /**
+     * Returns duplicate groups that have already been cleanly split across Music Zone (1 copy)
+     * and General Audio Zone (backup copy/copies), so the Duplicate Manager can display them in
+     * a separate informational tab without inflating active conflict counters.
+     */
+    fun detectZoneSplitGroups(tracks: List<Track>): List<DuplicateTrackGroup> {
+        return detectLibraryDuplicates(tracks, includeZoneSplitResolved = true)
+            .filter { it.isResolvedByZoneSplit }
     }
 }

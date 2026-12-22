@@ -158,27 +158,46 @@ fun LiquidGlassNavBar(
         }
     }
 
-    // Apple-style liquid glass lens inflation while pressing & dragging
+    // Enhanced Apple-style liquid glass lens inflation while pressing & dragging
+    val isEngaged = isScrubbing || pressedTabIndex >= 0
     val lensScaleX by animateFloatAsState(
-        targetValue = if (isScrubbing) 1.06f else 1f,
+        targetValue = when {
+            isScrubbing -> 1.11f
+            pressedTabIndex >= 0 -> 1.05f
+            else -> 1f
+        },
         animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = 480f
+            dampingRatio = 0.62f,
+            stiffness = 460f
         ),
         label = "liquid_lens_scale_x"
     )
     val lensScaleY by animateFloatAsState(
-        targetValue = if (isScrubbing) 1.09f else 1f,
+        targetValue = when {
+            isScrubbing -> 1.16f
+            pressedTabIndex >= 0 -> 1.07f
+            else -> 1f
+        },
         animationSpec = spring(
-            dampingRatio = 0.65f,
-            stiffness = 480f
+            dampingRatio = 0.62f,
+            stiffness = 460f
         ),
         label = "liquid_lens_scale_y"
+    )
+    val lensGlowAlpha by animateFloatAsState(
+        targetValue = when {
+            isScrubbing -> 1f
+            pressedTabIndex >= 0 -> 0.55f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 180),
+        label = "liquid_lens_glow_alpha"
     )
 
     val capsuleShape = RoundedCornerShape(32.dp)
     val pillShape = RoundedCornerShape(26.dp)
     val dynamicAuraAccent = Color(auraPalette.primaryHex)
+    val dynamicGlowTint = Color(auraPalette.glowHex)
     val activeAccent = if (visualEffectsEnhanced) dynamicAuraAccent else accentColor
 
     val activeLensBrush = if (darkTheme) {
@@ -186,14 +205,16 @@ fun LiquidGlassNavBar(
             listOf(
                 Color.White.copy(
                     alpha = when {
-                        isScrubbing -> 0.34f
+                        isScrubbing -> 0.50f
+                        pressedTabIndex >= 0 -> 0.40f
                         visualEffectsEnhanced -> 0.28f
                         else -> 0.22f
                     }
                 ),
                 activeAccent.copy(
                     alpha = when {
-                        isScrubbing -> 0.34f
+                        isScrubbing -> 0.40f
+                        pressedTabIndex >= 0 -> 0.30f
                         visualEffectsEnhanced -> 0.28f
                         else -> 0.18f
                     }
@@ -205,14 +226,16 @@ fun LiquidGlassNavBar(
             listOf(
                 Color.White.copy(
                     alpha = when {
-                        isScrubbing -> 0.92f
+                        isScrubbing -> 0.96f
+                        pressedTabIndex >= 0 -> 0.88f
                         visualEffectsEnhanced -> 0.80f
                         else -> 0.72f
                     }
                 ),
                 accentColor.copy(
                     alpha = when {
-                        isScrubbing -> 0.20f
+                        isScrubbing -> 0.24f
+                        pressedTabIndex >= 0 -> 0.18f
                         visualEffectsEnhanced -> 0.14f
                         else -> 0.10f
                     }
@@ -224,15 +247,16 @@ fun LiquidGlassNavBar(
     val activeLensBorder = if (darkTheme) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (isScrubbing || visualEffectsEnhanced) 0.56f else 0.36f),
-                activeAccent.copy(alpha = if (isScrubbing) 0.44f else 0.28f)
+                Color.White.copy(alpha = if (isEngaged) 0.82f else if (visualEffectsEnhanced) 0.56f else 0.36f),
+                activeAccent.copy(alpha = if (isScrubbing) 0.68f else 0.28f),
+                dynamicGlowTint.copy(alpha = if (isScrubbing) 0.46f else 0.16f)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.98f),
-                accentColor.copy(alpha = if (isScrubbing) 0.42f else 0.28f)
+                Color.White.copy(alpha = 1f),
+                accentColor.copy(alpha = if (isScrubbing) 0.56f else 0.28f)
             )
         )
     }
@@ -259,6 +283,7 @@ fun LiquidGlassNavBar(
             darkTheme = darkTheme,
             accentColor = activeAccent,
             visualEffectsEnhanced = visualEffectsEnhanced,
+            clipContent = false,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
@@ -399,6 +424,7 @@ fun LiquidGlassNavBar(
                 val slotWidthPx = constraints.maxWidth.toFloat() / items.size.toFloat()
 
                 // Spring-gliding & follow-finger Liquid Glass Lens behind active/hovered tab
+                // with soft outer luminous bloom & magnified droplet sheen when held/dragged.
                 Box(
                     modifier = Modifier
                         .offset { IntOffset((pillPosition.value * slotWidthPx).roundToInt(), 0) }
@@ -407,15 +433,66 @@ fun LiquidGlassNavBar(
                         .graphicsLayer {
                             scaleX = lensScaleX
                             scaleY = lensScaleY
+                            clip = false
                         }
-                        .clip(pillShape)
-                        .background(activeLensBrush)
-                        .border(
-                            width = if (isScrubbing) 1.2.dp else 0.9.dp,
-                            brush = activeLensBorder,
-                            shape = pillShape
-                        )
-                )
+                ) {
+                    if (lensGlowAlpha > 0.02f) {
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    scaleX = 1.24f
+                                    scaleY = 1.38f
+                                    clip = false
+                                }
+                        ) {
+                            val radius = size.maxDimension * 0.62f
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        (if (darkTheme) Color.White else activeAccent).copy(alpha = (if (darkTheme) 0.28f else 0.16f) * lensGlowAlpha),
+                                        activeAccent.copy(alpha = (if (darkTheme) 0.34f else 0.18f) * lensGlowAlpha),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = radius
+                                ),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.6f, size.height * 0.6f)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .shadow(
+                                elevation = if (isEngaged) (12f * lensGlowAlpha).dp else 0.dp,
+                                shape = pillShape,
+                                ambientColor = activeAccent.copy(alpha = (if (darkTheme) 0.50f else 0.22f) * lensGlowAlpha),
+                                spotColor = activeAccent.copy(alpha = (if (darkTheme) 0.65f else 0.28f) * lensGlowAlpha)
+                            )
+                            .clip(pillShape)
+                            .background(activeLensBrush)
+                            .then(
+                                if (lensGlowAlpha > 0.05f) {
+                                    Modifier.background(
+                                        Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = (if (darkTheme) 0.26f else 0.42f) * lensGlowAlpha),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .border(
+                                width = if (isScrubbing) 1.45.dp else if (pressedTabIndex >= 0) 1.2.dp else 0.9.dp,
+                                brush = activeLensBorder,
+                                shape = pillShape
+                            )
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxSize(),

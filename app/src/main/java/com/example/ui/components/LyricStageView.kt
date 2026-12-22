@@ -94,6 +94,7 @@ import com.example.model.LyricWord
 import com.example.model.lyricFontScaleLabel
 import com.example.model.snapLyricFontScaleIndex
 import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.LocalAuralisLyricFontFamily
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -126,33 +127,33 @@ fun resolveLyricWavePhysics(
     return if (enableElasticWave) {
         val stagger = when {
             isActive -> 0L
-            lineIndex > activeIndex -> (distanceFromActive * 46L).coerceAtMost(280L)
-            else -> (distanceFromActive * 26L).coerceAtMost(160L)
+            lineIndex > activeIndex -> (distanceFromActive * 42L).coerceAtMost(240L)
+            else -> (distanceFromActive * 24L).coerceAtMost(140L)
         }
         val impulse = when {
-            isActive -> 30f
-            distanceFromActive == 1 -> 24f
-            distanceFromActive == 2 -> 17.5f
-            distanceFromActive == 3 -> 12f
-            else -> 7.5f
+            isActive -> 22f
+            distanceFromActive == 1 -> 18f
+            distanceFromActive == 2 -> 13.5f
+            distanceFromActive == 3 -> 9.5f
+            else -> 6f
         }
         val stretchY = when {
-            isActive -> 1.16f
-            distanceFromActive == 1 -> 1.10f
-            distanceFromActive == 2 -> 1.05f
-            else -> 1.02f
+            isActive -> 1.11f
+            distanceFromActive == 1 -> 1.07f
+            distanceFromActive == 2 -> 1.04f
+            else -> 1.01f
         }
         LyricWavePhysics(
             maxDistance = 7,
             staggerMs = stagger,
             impulseDp = impulse,
             stretchImpulseY = stretchY,
-            dampingRatio = if (isActive) 0.40f else 0.48f,
-            stiffness = if (isActive) 185f else 155f,
-            activeLiftDp = -7.5f,
-            activeScale = 1.08f,
-            scrollDampingRatio = 0.54f,
-            scrollStiffness = 145f
+            dampingRatio = if (isActive) 0.45f else 0.52f,
+            stiffness = if (isActive) 190f else 160f,
+            activeLiftDp = -5f,
+            activeScale = 1.07f,
+            scrollDampingRatio = 0.58f,
+            scrollStiffness = 150f
         )
     } else {
         val stagger = when {
@@ -161,10 +162,10 @@ fun resolveLyricWavePhysics(
             else -> (distanceFromActive * 18L).coerceAtMost(90L)
         }
         val impulse = when {
-            isActive -> 13f
-            distanceFromActive == 1 -> 9.5f
-            distanceFromActive == 2 -> 6.5f
-            else -> 4f
+            isActive -> 10f
+            distanceFromActive == 1 -> 7f
+            distanceFromActive == 2 -> 4.5f
+            else -> 2.5f
         }
         LyricWavePhysics(
             maxDistance = 5,
@@ -737,8 +738,8 @@ fun LyricStageView(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.11f to Color.Black,
-                                0.84f to Color.Black,
+                                0.075f to Color.Black,
+                                0.86f to Color.Black,
                                 1.0f to Color.Transparent
                             ),
                             blendMode = BlendMode.DstIn
@@ -748,17 +749,19 @@ fun LyricStageView(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(
-                        top = if (isImmersive) 128.dp else 72.dp,
-                        bottom = if (isImmersive) 260.dp else 185.dp,
+                        top = if (isImmersive) 144.dp else 92.dp,
+                        bottom = if (isImmersive) 268.dp else 192.dp,
                         start = 24.dp,
                         end = 24.dp
                     ),
+                    // Reduced outer gap compensates for extra per-row top headroom so upward
+                    // elastic bounce overshoot NEVER clips against the top edge of its item layer.
                     verticalArrangement = Arrangement.spacedBy(
                         when {
-                            settings.enableElasticLyricWave && isImmersive -> 32.dp
-                            settings.enableElasticLyricWave -> 26.dp
-                            isImmersive -> 28.dp
-                            else -> 22.dp
+                            settings.enableElasticLyricWave && isImmersive -> 14.dp
+                            settings.enableElasticLyricWave -> 10.dp
+                            isImmersive -> 12.dp
+                            else -> 8.dp
                         }
                     ),
                     modifier = Modifier.fillMaxSize()
@@ -793,7 +796,11 @@ fun LyricStageView(
                         }
                         val isFollowingInterludeActive = activeInterlude != null && activeInterlude.afterLineIndex == index
 
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { clip = false }
+                        ) {
                             LyricLineRow(
                                 line = line,
                                 lineIndex = index,
@@ -1009,20 +1016,25 @@ private fun LyricLineRow(
     // never clips the rightmost glyph AND toggling Elastic Wave never causes awkward re-wrapping.
     val safeContentWidthFraction = remember { resolveSafeLyricRowWidthFraction(1.08f) }
 
+    val lyricFontFamily = LocalAuralisLyricFontFamily.current
+
+    // Generous internal vertical headroom ensures upward elastic bounce & vertical stretch
+    // always remain comfortably inside the row's own drawing bounds without top-half clipping.
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 6.dp)
             .then(blurModifier)
             .graphicsLayer {
                 clip = false
                 translationY = waveBouncePx.value + activeLiftPx
                 scaleX = animatedScale
                 scaleY = animatedScale * waveStretchY.value
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                transformOrigin = TransformOrigin(0f, 0.55f)
                 alpha = animatedAlpha
             }
             .bouncyClickable(pressedScale = 0.97f, onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 2.dp)
+            .padding(vertical = 4.dp, horizontal = 2.dp)
     ) {
         if (isActive && enableWordAnimation && line.words.isNotEmpty()) {
             FlowRow(
@@ -1036,6 +1048,7 @@ private fun LyricLineRow(
                         effectivePosMs = effectivePosMs,
                         fontSizeSp = fontSizeSp.value,
                         fontWeight = activeFontWeight,
+                        fontFamily = lyricFontFamily,
                         baseInk = baseInk,
                         glowShadow = activeShadow
                     )
@@ -1049,12 +1062,12 @@ private fun LyricLineRow(
             )
             Text(
                 text = line.text,
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = lyricFontFamily,
                 fontWeight = if (isActive) activeFontWeight else inactiveFontWeight,
                 fontSize = fontSizeSp,
                 lineHeight = lineHeightSp,
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = FontFamily.SansSerif,
+                    fontFamily = lyricFontFamily,
                     fontWeight = if (isActive) activeFontWeight else inactiveFontWeight,
                     shadow = activeShadow
                 ),
@@ -1067,7 +1080,7 @@ private fun LyricLineRow(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = line.translation,
-                fontFamily = FontFamily.SansSerif,
+                fontFamily = lyricFontFamily,
                 fontWeight = FontWeight((fontWeightValue - 200).coerceIn(300, 700)),
                 fontSize = (15f * fontScale).sp,
                 lineHeight = (22f * fontScale).sp,
@@ -1084,6 +1097,7 @@ private fun KaraokeWordToken(
     effectivePosMs: Long,
     fontSizeSp: Float,
     fontWeight: FontWeight,
+    fontFamily: FontFamily,
     baseInk: Color,
     glowShadow: Shadow
 ) {
@@ -1120,17 +1134,19 @@ private fun KaraokeWordToken(
 
     Text(
         text = word.text,
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = fontFamily,
         fontWeight = fontWeight,
         fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp * 1.35f).sp,
+        lineHeight = (fontSizeSp * 1.38f).sp,
         style = MaterialTheme.typography.headlineMedium.copy(
-            fontFamily = FontFamily.SansSerif,
+            fontFamily = fontFamily,
             fontWeight = fontWeight,
             brush = wordBrush,
             shadow = if (progress > 0.05f) glowShadow else Shadow.None
         ),
-        modifier = Modifier.offset(y = floatLift)
+        modifier = Modifier
+            .padding(top = 3.dp)
+            .offset(y = floatLift)
     )
 }
 

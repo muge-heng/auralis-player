@@ -10,10 +10,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.model.LyricSource
 
 val LocalAuralisDarkTheme = staticCompositionLocalOf { true }
+val LocalAuralisAppFontFamily = staticCompositionLocalOf<FontFamily?> { null }
+val LocalAuralisLyricFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.SansSerif }
 
 /**
  * Theme-adaptive signature gold accent:
@@ -113,13 +116,23 @@ val AuralisShapes = Shapes(
 @Composable
 fun AuralisTheme(
     darkTheme: Boolean = true,
+    appFontFamily: FontFamily? = null,
+    lyricFontFamily: FontFamily? = null,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) AuralisDarkColorScheme else AuralisLightColorScheme
-    CompositionLocalProvider(LocalAuralisDarkTheme provides darkTheme) {
+    val typography = androidx.compose.runtime.remember(appFontFamily) {
+        buildAuralisTypography(appFontFamily)
+    }
+    val resolvedLyricFont = lyricFontFamily ?: appFontFamily ?: FontFamily.SansSerif
+    CompositionLocalProvider(
+        LocalAuralisDarkTheme provides darkTheme,
+        LocalAuralisAppFontFamily provides appFontFamily,
+        LocalAuralisLyricFontFamily provides resolvedLyricFont
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = AuralisTypography,
+            typography = typography,
             shapes = AuralisShapes,
             content = content
         )

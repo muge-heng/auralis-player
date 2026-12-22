@@ -175,6 +175,7 @@ fun LiquidGlassSurface(
     accentColor: Color,
     visualEffectsEnhanced: Boolean,
     modifier: Modifier = Modifier,
+    clipContent: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -314,18 +315,18 @@ fun LiquidGlassSurface(
             .onGloballyPositioned { coords ->
                 targetOriginInRoot = coords.positionInRoot()
             }
-            .clip(shape)
+            .then(if (clipContent) Modifier.clip(shape) else Modifier)
     ) {
         // Layer 1: Live refracted & frosted real-time backdrop behind the floating capsule.
-        // IMPORTANT: Keep this inner blurred graphicsLayer UNCLIPPED (rectangular) while the parent
-        // Box performs the rounded capsule clip, and paint an opaque theme-matched base before drawing
-        // contentLayer. That prevents Skia blur from sampling transparent (0,0,0,0) edge pixels that
-        // would otherwise collapse into a dark/black vignette halo in light mode!
+        // IMPORTANT: Keep this inner blurred graphicsLayer UNCLIPPED (rectangular) while the
+        // rounded capsule clip wraps only the backdrop/veil layer when clipContent=false,
+        // allowing magnified foreground droplets (e.g. LiquidGlassNavBar lens) to bloom smoothly.
         val fallbackBgColor = if (darkTheme) Color(0xFF0B0B12) else Color(0xFFF6F6FA)
         if (backdropState != null && profile.useBackdropBlur) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .then(if (!clipContent) Modifier.clip(shape) else Modifier)
                     .graphicsLayer {
                         clip = false
                         val w = size.width
@@ -386,6 +387,7 @@ fun LiquidGlassSurface(
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .then(if (!clipContent) Modifier.clip(shape) else Modifier)
                 .background(tintVeilBrush)
                 .background(specularTopSheen)
                 .border(

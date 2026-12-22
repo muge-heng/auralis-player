@@ -36,10 +36,12 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
@@ -68,6 +70,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.fonts.CachedGoogleFontInfo
+import com.example.data.fonts.DownloadableFontSpec
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
 import com.example.model.AppVersionInfo
@@ -75,10 +79,16 @@ import com.example.model.AudioTransitionConfig
 import com.example.model.AudioTransitionMode
 import com.example.model.DangerZoneAction
 import com.example.model.DeletionGuardMode
+import com.example.model.FontConfig
+import com.example.model.FontDownloadChannel
+import com.example.model.FontSelection
 import com.example.model.HapticProfile
+import com.example.model.ImportedFontRecord
 import com.example.model.LyricSettings
 import com.example.model.NavBarStyle
 import com.example.model.ScanFilterConfig
+import com.example.model.UiCustomizationConfig
+import com.example.model.UiPreset
 import com.example.model.lyricFontScaleLabel
 import com.example.ui.theme.EmeraldLossless
 import com.example.ui.theme.RubyAccent
@@ -100,6 +110,11 @@ fun SettingsScreen(
     lyricSettings: LyricSettings,
     audioTransition: AudioTransitionConfig = AudioTransitionConfig(),
     aiConfig: AiConfig,
+    fontConfig: FontConfig = FontConfig(),
+    downloadedCatalogFontIds: Set<String> = emptySet(),
+    cachedGoogleFonts: List<CachedGoogleFontInfo> = emptyList(),
+    downloadingFontProgress: Map<String, Float> = emptyMap(),
+    uiCustomization: UiCustomizationConfig = UiCustomizationConfig(),
     onSetDarkTheme: (Boolean) -> Unit,
     onSetNavBarStyle: (NavBarStyle) -> Unit,
     onSetVisualEffectsEnhanced: (Boolean) -> Unit = {},
@@ -110,6 +125,17 @@ fun SettingsScreen(
     onUpdateScanFilter: (ScanFilterConfig) -> Unit,
     onUpdateLyricSettings: (LyricSettings) -> Unit,
     onUpdateAudioTransition: (AudioTransitionConfig) -> Unit = {},
+    onSelectFont: (String, FontSelection) -> Unit = { _, _ -> },
+    onSetLyricFollowsAppFont: (Boolean) -> Unit = {},
+    onSetFontDownloadChannel: (FontDownloadChannel) -> Unit = {},
+    onDownloadCatalogFont: (DownloadableFontSpec) -> Unit = {},
+    onDeleteCatalogFont: (String) -> Unit = {},
+    onFetchGoogleFont: (String) -> Unit = {},
+    onDeleteGoogleFontCache: (String?) -> Unit = {},
+    onImportLocalFont: () -> Unit = {},
+    onDeleteImportedFont: (ImportedFontRecord) -> Unit = {},
+    onUpdateUiCustomization: (UiCustomizationConfig) -> Unit = {},
+    onApplyUiPreset: (UiPreset) -> Unit = {},
     onExecuteDangerZoneAction: (DangerZoneAction) -> Unit = {},
     onTriggerRescan: () -> Unit,
     onImportAudioFiles: () -> Unit,
@@ -160,6 +186,8 @@ fun SettingsScreen(
                 audioTransition = audioTransition,
                 deletionGuardMode = deletionGuardMode,
                 aiConfig = aiConfig,
+                fontConfig = fontConfig,
+                uiCustomization = uiCustomization,
                 duplicateGroupCount = duplicateGroupCount,
                 onOpenEqualizer = onOpenEqualizer,
                 onOpenAiStudio = onOpenAiStudio,
@@ -193,9 +221,36 @@ fun SettingsScreen(
                 contentBottomPadding = subPageBottomPadding
             )
 
+            SettingsSection.FONTS -> FontSettingsSubPage(
+                fontConfig = fontConfig,
+                downloadedCatalogIds = downloadedCatalogFontIds,
+                cachedGoogleFonts = cachedGoogleFonts,
+                downloadingFontProgress = downloadingFontProgress,
+                onSelectFont = onSelectFont,
+                onSetLyricFollowsAppFont = onSetLyricFollowsAppFont,
+                onSetDownloadChannel = onSetFontDownloadChannel,
+                onDownloadCatalogFont = onDownloadCatalogFont,
+                onDeleteCatalogFont = onDeleteCatalogFont,
+                onFetchGoogleFont = onFetchGoogleFont,
+                onDeleteGoogleFontCache = onDeleteGoogleFontCache,
+                onImportLocalFont = onImportLocalFont,
+                onDeleteImportedFont = onDeleteImportedFont,
+                onBack = { onSelectSection(SettingsSection.HUB) },
+                contentBottomPadding = subPageBottomPadding
+            )
+
+            SettingsSection.UI_CUSTOMIZATION -> UiCustomizationSettingsSubPage(
+                uiCustomization = uiCustomization,
+                onUpdateUiCustomization = onUpdateUiCustomization,
+                onApplyPreset = onApplyUiPreset,
+                onBack = { onSelectSection(SettingsSection.HUB) },
+                contentBottomPadding = subPageBottomPadding
+            )
+
             SettingsSection.LYRICS -> LyricsSettingsSubPage(
                 lyricSettings = lyricSettings,
                 onUpdateLyricSettings = onUpdateLyricSettings,
+                onOpenFontSettings = { onSelectSection(SettingsSection.FONTS) },
                 onBack = { onSelectSection(SettingsSection.HUB) },
                 contentBottomPadding = subPageBottomPadding
             )
@@ -302,6 +357,8 @@ private fun SettingsHubContent(
     audioTransition: AudioTransitionConfig,
     deletionGuardMode: DeletionGuardMode,
     aiConfig: AiConfig,
+    fontConfig: FontConfig = FontConfig(),
+    uiCustomization: UiCustomizationConfig = UiCustomizationConfig(),
     duplicateGroupCount: Int,
     onOpenEqualizer: () -> Unit,
     onOpenAiStudio: () -> Unit,
@@ -403,19 +460,21 @@ private fun SettingsHubContent(
                         .weight(1f)
                         .testTag("settings_quick_eq")
                 )
-                QuickActionCard(
-                    title = "AI 声学对话",
-                    subtitle = if (aiConfig.activeProvider == AiProviderType.GEMINI) {
-                        "Google Gemini · 接口预留"
-                    } else {
-                        "${aiConfig.deepSeekModelId} · 思考 ${aiConfig.reasoningEffort.shortLabel}"
-                    },
-                    icon = Icons.Rounded.AutoAwesome,
-                    onClick = onOpenAiStudio,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("settings_quick_ai")
-                )
+                if (!uiCustomization.hideAllAiFeatures) {
+                    QuickActionCard(
+                        title = "AI 声学对话",
+                        subtitle = if (aiConfig.activeProvider == AiProviderType.GEMINI) {
+                            "Google Gemini · 接口预留"
+                        } else {
+                            "${aiConfig.deepSeekModelId} · 思考 ${aiConfig.reasoningEffort.shortLabel}"
+                        },
+                        icon = Icons.Rounded.AutoAwesome,
+                        onClick = onOpenAiStudio,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_quick_ai")
+                    )
+                }
             }
         }
 
@@ -560,6 +619,36 @@ private fun SettingsHubContent(
                     badgeColor = RubyAccent,
                     onClick = { onNavigateSection(SettingsSection.APPEARANCE) },
                     testTag = "settings_nav_appearance"
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+                SettingsCategoryRow(
+                    icon = Icons.Rounded.FontDownload,
+                    iconTint = Color(0xFF9C7AFF),
+                    title = SettingsSection.FONTS.title,
+                    summary = "${fontConfig.appFont.displayName} · 歌词${if (fontConfig.lyricFollowsAppFont) "跟随" else fontConfig.lyricFont.displayName} · ${fontConfig.downloadChannel.label}",
+                    badge = if (!fontConfig.appFont.isDefault || !fontConfig.lyricFollowsAppFont) "已定制" else null,
+                    badgeColor = Color(0xFF9C7AFF),
+                    onClick = { onNavigateSection(SettingsSection.FONTS) },
+                    testTag = "settings_nav_fonts"
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                )
+                SettingsCategoryRow(
+                    icon = Icons.Rounded.Palette,
+                    iconTint = EmeraldLossless,
+                    title = SettingsSection.UI_CUSTOMIZATION.title,
+                    summary = "${uiCustomization.matchingPreset().label} · ${if (uiCustomization.hideAllAiFeatures) "已隐藏 AI" else "保留 AI"} · 封面${uiCustomization.coverTapAction.shortLabel}",
+                    badge = if (uiCustomization.hideAllAiFeatures) "纯净" else null,
+                    badgeColor = EmeraldLossless,
+                    onClick = { onNavigateSection(SettingsSection.UI_CUSTOMIZATION) },
+                    testTag = "settings_nav_ui_customization"
                 )
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
