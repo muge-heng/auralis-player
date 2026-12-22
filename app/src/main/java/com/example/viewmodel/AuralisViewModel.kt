@@ -51,6 +51,7 @@ import com.example.model.EqPreset
 import com.example.model.EqState
 import com.example.model.FontConfig
 import com.example.model.FontDownloadChannel
+import com.example.model.FontDownloadProgress
 import com.example.model.FontSelection
 import com.example.model.HapticProfile
 import com.example.model.ImportedFontRecord
@@ -250,8 +251,8 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     private val _cachedGoogleFonts = MutableStateFlow(fontManager.listCachedGoogleFonts())
     val cachedGoogleFonts: StateFlow<List<CachedGoogleFontInfo>> = _cachedGoogleFonts.asStateFlow()
 
-    private val _downloadingFontProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
-    val downloadingFontProgress: StateFlow<Map<String, Float>> = _downloadingFontProgress.asStateFlow()
+    private val _downloadingFontProgress = MutableStateFlow<Map<String, FontDownloadProgress>>(emptyMap())
+    val downloadingFontProgress: StateFlow<Map<String, FontDownloadProgress>> = _downloadingFontProgress.asStateFlow()
 
     private val _isBootDataReady = MutableStateFlow(false)
     val isBootDataReady: StateFlow<Boolean> = _isBootDataReady.asStateFlow()
@@ -2449,19 +2450,32 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         if (_downloadingFontProgress.value.containsKey(spec.id)) return
         val channel = fontConfig.value.downloadChannel
         viewModelScope.launch {
-            _downloadingFontProgress.update { it + (spec.id to 0.02f) }
+            _downloadingFontProgress.update {
+                it + (spec.id to FontDownloadProgress(
+                    fraction = 0.01f,
+                    downloadedBytes = 0L,
+                    totalBytes = spec.approxSizeBytes,
+                    isEstimatedTotal = true,
+                    activeChannelLabel = channel.label
+                ))
+            }
             val result = fontManager.downloadCatalogFont(spec, channel) { progress ->
                 _downloadingFontProgress.update { it + (spec.id to progress) }
             }
             _downloadingFontProgress.update { it - spec.id }
             refreshFontInventories()
             result.fold(
-                onSuccess = {
+                onSuccess = { outcome ->
                     haptics.harmonicChime()
-                    showBanner("已下载字体「${spec.displayName}」，点击即可应用", StatusToastLevel.SUCCESS)
+                    val via = if (outcome.usedChannel != channel) {
+                        "（原线路失败，已自动切换至 ${outcome.usedChannel.label}）"
+                    } else {
+                        "（${outcome.usedChannel.label}）"
+                    }
+                    showBanner("已下载字体「${spec.displayName}」$via，点击即可应用", StatusToastLevel.SUCCESS)
                 },
                 onFailure = { err ->
-                    showBanner("字体下载失败（${channel.label}）：${err.localizedMessage ?: "请切换下载渠道重试"}")
+                    showBanner("字体下载失败（已尝试全部线路）：${err.localizedMessage ?: "请检查网络后重试"}")
                 }
             )
         }
@@ -2486,7 +2500,15 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         val progressKey = "google_${FontCatalog.googleSlug(clean)}"
         if (_downloadingFontProgress.value.containsKey(progressKey)) return
         viewModelScope.launch {
-            _downloadingFontProgress.update { it + (progressKey to 0.05f) }
+            _downloadingFontProgress.update {
+                it + (progressKey to FontDownloadProgress(
+                    fraction = 0.02f,
+                    downloadedBytes = 0L,
+                    totalBytes = 0L,
+                    isEstimatedTotal = true,
+                    activeChannelLabel = "Google Fonts"
+                ))
+            }
             val result = fontManager.fetchAndCacheGoogleFont(clean) { p ->
                 _downloadingFontProgress.update { it + (progressKey to p) }
             }

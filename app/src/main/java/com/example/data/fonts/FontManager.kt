@@ -12,6 +12,7 @@ import com.example.R
 import com.example.model.AppFontSourceType
 import com.example.model.FontConfig
 import com.example.model.FontDownloadChannel
+import com.example.model.FontDownloadProgress
 import com.example.model.FontSelection
 import com.example.model.ImportedFontRecord
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -36,15 +37,16 @@ data class DownloadableFontSpec(
     val styleTag: String,
     val description: String,
     val approxSizeLabel: String,
+    val approxSizeBytes: Long,
     val extension: String,
     val githubRepoPath: String, // e.g. "lxgw/LxgwWenKai-Lite@main/fonts/TTF/LXGWWenKaiLite-Regular.ttf"
     val rawBranchPath: String   // e.g. "lxgw/LxgwWenKai-Lite/main/fonts/TTF/LXGWWenKaiLite-Regular.ttf"
 ) {
     fun resolveUrl(channel: FontDownloadChannel): String = when (channel) {
-        FontDownloadChannel.JSDELIVR -> "https://cdn.jsdelivr.net/gh/$githubRepoPath"
         FontDownloadChannel.FASTLY -> "https://fastly.jsdelivr.net/gh/$githubRepoPath"
-        FontDownloadChannel.GCORE -> "https://gcore.jsdelivr.net/gh/$githubRepoPath"
         FontDownloadChannel.GITHUB_RAW -> "https://raw.githubusercontent.com/$rawBranchPath"
+        FontDownloadChannel.JSDELIVR -> "https://cdn.jsdelivr.net/gh/$githubRepoPath"
+        FontDownloadChannel.GCORE -> "https://gcore.jsdelivr.net/gh/$githubRepoPath"
     }
 
     fun toSelection(): FontSelection = FontSelection(
@@ -94,6 +96,7 @@ object FontCatalog {
             styleTag = "无衬线",
             description = "现代均衡的高清晰黑体，界面与逐字歌词皆锐利舒适",
             approxSizeLabel = "8.0 MB",
+            approxSizeBytes = 8_331_336L,
             extension = "otf",
             githubRepoPath = "notofonts/noto-cjk@main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf",
             rawBranchPath = "notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf"
@@ -104,6 +107,7 @@ object FontCatalog {
             styleTag = "出版衬线",
             description = "文艺唱片册般的印刷宋体气质，慢歌与古风歌词氛围极佳",
             approxSizeLabel = "11.1 MB",
+            approxSizeBytes = 11_625_800L,
             extension = "otf",
             githubRepoPath = "notofonts/noto-cjk@main/Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf",
             rawBranchPath = "notofonts/noto-cjk/main/Serif/SubsetOTF/SC/NotoSerifSC-Regular.otf"
@@ -114,6 +118,7 @@ object FontCatalog {
             styleTag = "手写楷韵",
             description = "温润秀气的开源楷体，兼具阅读清晰度与纸感温度",
             approxSizeLabel = "13.3 MB",
+            approxSizeBytes = 13_950_000L,
             extension = "ttf",
             githubRepoPath = "lxgw/LxgwWenKai-Lite@main/fonts/TTF/LXGWWenKaiLite-Regular.ttf",
             rawBranchPath = "lxgw/LxgwWenKai-Lite/main/fonts/TTF/LXGWWenKaiLite-Regular.ttf"
@@ -124,6 +129,7 @@ object FontCatalog {
             styleTag = "等宽楷体",
             description = "兼顾等宽数值排版与手写楷书韵味，歌词对齐规整",
             approxSizeLabel = "13.5 MB",
+            approxSizeBytes = 14_150_000L,
             extension = "ttf",
             githubRepoPath = "lxgw/LxgwWenKai-Lite@main/fonts/TTF/LXGWWenKaiMonoLite-Regular.ttf",
             rawBranchPath = "lxgw/LxgwWenKai-Lite/main/fonts/TTF/LXGWWenKaiMonoLite-Regular.ttf"
@@ -134,6 +140,7 @@ object FontCatalog {
             styleTag = "国风书法",
             description = "笔触张力十足的毛笔书法体，推荐单独用于歌词舞台",
             approxSizeLabel = "5.6 MB",
+            approxSizeBytes = 5_870_000L,
             extension = "ttf",
             githubRepoPath = "google/fonts@main/ofl/mashanzheng/MaShanZheng-Regular.ttf",
             rawBranchPath = "google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf"
@@ -144,6 +151,7 @@ object FontCatalog {
             styleTag = "文艺杂志",
             description = "纤巧优雅的标题/歌词风味字体，留白感轻盈通透",
             approxSizeLabel = "9.8 MB",
+            approxSizeBytes = 10_280_000L,
             extension = "ttf",
             githubRepoPath = "google/fonts@main/ofl/zcoolxiaowei/ZCOOLXiaoWei-Regular.ttf",
             rawBranchPath = "google/fonts/main/ofl/zcoolxiaowei/ZCOOLXiaoWei-Regular.ttf"
@@ -278,23 +286,51 @@ class FontManager(private val context: Context) {
         resolvedCache.clear()
     }
 
+    data class CatalogDownloadOutcome(
+        val file: File,
+        val usedChannel: FontDownloadChannel
+    )
+
     suspend fun downloadCatalogFont(
         spec: DownloadableFontSpec,
         channel: FontDownloadChannel,
-        onProgress: (Float) -> Unit
-    ): Result<File> = withContext(Dispatchers.IO) {
+        onProgress: (FontDownloadProgress) -> Unit
+    ): Result<CatalogDownloadOutcome> = withContext(Dispatchers.IO) {
         val destFile = catalogFileFor(spec)
         if (destFile.exists() && destFile.length() > 1024L) {
-            onProgress(1f)
-            return@withContext Result.success(destFile)
+            onProgress(
+                FontDownloadProgress(
+                    fraction = 1f,
+                    downloadedBytes = destFile.length(),
+                    totalBytes = destFile.length(),
+                    activeChannelLabel = channel.label
+                )
+            )
+            return@withContext Result.success(CatalogDownloadOutcome(destFile, channel))
         }
-        val url = spec.resolveUrl(channel)
-        downloadFontFile(url = url, destFile = destFile, onProgress = onProgress)
+        val candidates = listOf(channel) + FontDownloadChannel.entries.filter { it != channel }
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            coroutineContext.ensureActive()
+            val url = spec.resolveUrl(candidate)
+            val attempt = downloadFontFile(
+                url = url,
+                destFile = destFile,
+                expectedBytesHint = spec.approxSizeBytes,
+                channelLabel = candidate.label,
+                onProgress = onProgress
+            )
+            if (attempt.isSuccess) {
+                return@withContext Result.success(CatalogDownloadOutcome(attempt.getOrThrow(), candidate))
+            }
+            lastError = attempt.exceptionOrNull()
+        }
+        Result.failure(lastError ?: IllegalStateException("所有下载线路均连接失败"))
     }
 
     suspend fun fetchAndCacheGoogleFont(
         rawFamilyName: String,
-        onProgress: (Float) -> Unit
+        onProgress: (FontDownloadProgress) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val cleanName = rawFamilyName.trim()
         if (cleanName.isEmpty()) {
@@ -302,48 +338,89 @@ class FontManager(private val context: Context) {
         }
         val cacheFile = googleCacheFileFor(cleanName)
         if (cacheFile.exists() && cacheFile.length() > 1024L) {
-            onProgress(1f)
+            onProgress(
+                FontDownloadProgress(
+                    fraction = 1f,
+                    downloadedBytes = cacheFile.length(),
+                    totalBytes = cacheFile.length(),
+                    activeChannelLabel = "Google Fonts"
+                )
+            )
             return@withContext Result.success(cacheFile)
         }
 
         runCatching {
             val encoded = URLEncoder.encode(cleanName, "UTF-8")
-            val cssUrl = "https://fonts.googleapis.com/css2?family=$encoded&display=swap"
-            // Legacy Android User-Agent instructs Google Fonts CSS2 to serve direct single-file TTF
-            val cssReq = Request.Builder()
-                .url(cssUrl)
-                .header("User-Agent", "Mozilla/5.0 (Linux; U; Android 4.1.1; en-us)")
-                .build()
-            val cssBody = client.newCall(cssReq).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    error("Google Fonts 返回 HTTP ${resp.code}，请确认字体名称拼写正确或检查网络")
+            // Try variable weight CSS first, then fall back to default single weight CSS
+            val cssUrls = listOf(
+                "https://fonts.googleapis.com/css2?family=$encoded:wght@300..900&display=swap",
+                "https://fonts.googleapis.com/css2?family=$encoded&display=swap"
+            )
+            var cssBody = ""
+            var lastCode = 0
+            for (cssUrl in cssUrls) {
+                val cssReq = Request.Builder()
+                    .url(cssUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; U; Android 4.1.1; en-us)")
+                    .header("Accept-Encoding", "identity")
+                    .build()
+                client.newCall(cssReq).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        cssBody = resp.body?.string().orEmpty()
+                    } else {
+                        lastCode = resp.code
+                    }
                 }
-                resp.body?.string().orEmpty()
+                if (cssBody.isNotBlank()) break
+            }
+            if (cssBody.isBlank()) {
+                error("Google Fonts 返回 HTTP $lastCode，请确认字体名称拼写正确或检查网络")
             }
             val ttfUrl = FontCatalog.extractFontUrlFromGoogleCss(cssBody)
                 ?: error("未能从 Google Fonts 解析到可用字体文件地址")
-            downloadFontFile(url = ttfUrl, destFile = cacheFile, onProgress = onProgress).getOrThrow()
+            downloadFontFile(
+                url = ttfUrl,
+                destFile = cacheFile,
+                expectedBytesHint = 6_000_000L,
+                channelLabel = "Google Fonts",
+                onProgress = onProgress
+            ).getOrThrow()
         }
     }
 
     private suspend fun downloadFontFile(
         url: String,
         destFile: File,
-        onProgress: (Float) -> Unit
+        expectedBytesHint: Long,
+        channelLabel: String,
+        onProgress: (FontDownloadProgress) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val tmpFile = File(destFile.parentFile, "${destFile.name}.part")
         try {
+            onProgress(
+                FontDownloadProgress(
+                    fraction = 0.01f,
+                    downloadedBytes = 0L,
+                    totalBytes = expectedBytesHint,
+                    isEstimatedTotal = true,
+                    activeChannelLabel = channelLabel
+                )
+            )
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", "AuralisAndroid/1.1.0")
+                .header("Accept-Encoding", "identity")
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     error("下载失败 (HTTP ${resp.code})")
                 }
                 val body = resp.body ?: error("响应内容为空")
-                val totalBytes = body.contentLength()
+                val headerTotal = body.contentLength()
+                val isEstimated = headerTotal <= 0L
+                val totalBytes = if (headerTotal > 0L) headerTotal else expectedBytesHint.coerceAtLeast(1_048_576L)
                 var downloaded = 0L
+                var lastEmitMs = 0L
                 body.byteStream().use { input ->
                     FileOutputStream(tmpFile).use { output ->
                         val buf = ByteArray(16 * 1024)
@@ -353,8 +430,19 @@ class FontManager(private val context: Context) {
                             if (n <= 0) break
                             output.write(buf, 0, n)
                             downloaded += n
-                            if (totalBytes > 0L) {
-                                onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 0.99f))
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitMs >= 100L || downloaded == totalBytes) {
+                                lastEmitMs = now
+                                val frac = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0.01f, 0.99f)
+                                onProgress(
+                                    FontDownloadProgress(
+                                        fraction = frac,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = totalBytes,
+                                        isEstimatedTotal = isEstimated,
+                                        activeChannelLabel = channelLabel
+                                    )
+                                )
                             }
                         }
                         output.flush()
@@ -376,7 +464,15 @@ class FontManager(private val context: Context) {
                 tmpFile.delete()
             }
             clearResolvedCache()
-            onProgress(1f)
+            onProgress(
+                FontDownloadProgress(
+                    fraction = 1f,
+                    downloadedBytes = destFile.length(),
+                    totalBytes = destFile.length(),
+                    isEstimatedTotal = false,
+                    activeChannelLabel = channelLabel
+                )
+            )
             Result.success(destFile)
         } catch (ce: CancellationException) {
             runCatching { tmpFile.delete() }
@@ -554,6 +650,36 @@ class FontManager(private val context: Context) {
             resolveFallbackOnly(fallbackSelection, importedFonts)
         }
     }
+
+    fun isSelectionStaticWeight(selection: FontSelection, config: FontConfig): Boolean = when (selection.sourceType) {
+        AppFontSourceType.BUILT_IN -> selection.fontId == "default" || selection.fontId == "mono"
+        AppFontSourceType.DOWNLOADABLE -> catalogFileForId(selection.fontId)?.let { !hasVariableWeightTable(it) } ?: true
+        AppFontSourceType.GOOGLE_ONLINE -> googleCacheFileFor(selection.fontId).takeIf { it.exists() }?.let { !hasVariableWeightTable(it) } ?: true
+        AppFontSourceType.IMPORTED -> config.importedFonts.firstOrNull { it.id == selection.fontId }
+            ?.let { File(it.localPath) }?.takeIf { it.exists() }?.let { !hasVariableWeightTable(it) } ?: true
+    }
+
+    private fun hasVariableWeightTable(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(12)
+            if (input.read(header) < 12) return@use false
+            val numTables = ((header[4].toInt() and 0xFF) shl 8) or (header[5].toInt() and 0xFF)
+            val tableBytes = ByteArray((numTables * 16).coerceAtMost(4096))
+            val read = input.read(tableBytes)
+            var offset = 0
+            while (offset + 4 <= read) {
+                if (tableBytes[offset] == 'f'.code.toByte() &&
+                    tableBytes[offset + 1] == 'v'.code.toByte() &&
+                    tableBytes[offset + 2] == 'a'.code.toByte() &&
+                    tableBytes[offset + 3] == 'r'.code.toByte()
+                ) {
+                    return@use true
+                }
+                offset += 16
+            }
+            false
+        }
+    }.getOrDefault(false)
 
     fun isSelectionAvailableOffline(selection: FontSelection, config: FontConfig): Boolean = when (selection.sourceType) {
         AppFontSourceType.BUILT_IN -> true

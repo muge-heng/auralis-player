@@ -2007,7 +2007,11 @@ private fun CoverArtworkStage(
                             }
                         }
                         .shadow(
-                            elevation = if (showCoverGlow && visualEffectsEnhanced) shadowElevation + 8.dp else shadowElevation,
+                            elevation = when {
+                                showingBack -> 0.dp
+                                showCoverGlow && visualEffectsEnhanced -> shadowElevation + 8.dp
+                                else -> shadowElevation
+                            },
                             shape = RoundedCornerShape(24.dp),
                             ambientColor = Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.55f else 0.28f),
                             spotColor = Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.68f else 0.34f)
@@ -2026,20 +2030,25 @@ private fun CoverArtworkStage(
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        // Flip Backface: Translucent Hi-Fi Acoustic Spec Card (un-mirrored!)
-                        val backBg = if (darkTheme) Color(0xFF141420).copy(alpha = 0.94f) else Color(0xFFFFFFFF).copy(alpha = 0.95f)
-                        val backBorder = Color(auraPalette.primaryHex).copy(alpha = 0.45f)
+                        // Flip Backface: Solid opaque Hi-Fi Acoustic Spec Card (prevents HWUI shadow bleed-through)
+                        val baseBackColor = if (darkTheme) Color(0xFF13141E) else Color(0xFFF6F7FB)
+                        val tintedBackTop = androidx.compose.ui.graphics.lerp(
+                            baseBackColor,
+                            Color(auraPalette.primaryHex),
+                            if (darkTheme) 0.20f else 0.12f
+                        )
+                        val backBorder = Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.48f else 0.34f)
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { rotationY = 180f }
-                                .clip(RoundedCornerShape(24.dp))
+                                .graphicsLayer {
+                                    rotationY = 180f
+                                    shape = RoundedCornerShape(24.dp)
+                                    clip = true
+                                }
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(
-                                            Color(auraPalette.primaryHex).copy(alpha = if (darkTheme) 0.26f else 0.14f),
-                                            backBg
-                                        )
+                                        listOf(tintedBackTop, baseBackColor)
                                     )
                                 )
                                 .border(1.dp, backBorder, RoundedCornerShape(24.dp))

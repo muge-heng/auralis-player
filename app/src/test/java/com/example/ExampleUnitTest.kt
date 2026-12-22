@@ -1772,6 +1772,16 @@ class ExampleUnitTest {
         assertEquals("serif", decoded.fontConfig.lyricFont.fontId)
         assertEquals("system", decoded.fontConfig.offlineFallbackFont.fontId)
         assertEquals(com.example.model.FontDownloadChannel.GCORE, decoded.fontConfig.downloadChannel)
+        assertEquals(com.example.model.FontDownloadChannel.FASTLY, com.example.model.FontConfig().downloadChannel)
+        assertEquals(
+            0f,
+            com.example.ui.components.resolveOpticalBoldStrokePx(400, 72f, isStaticFont = true),
+            0.001f
+        )
+        assertTrue(
+            com.example.ui.components.resolveOpticalBoldStrokePx(800, 72f, isStaticFont = true) >
+                com.example.ui.components.resolveOpticalBoldStrokePx(600, 72f, isStaticFont = true)
+        )
         assertTrue(decoded.uiCustomization.hideAllAiFeatures)
         assertEquals(com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE, decoded.uiCustomization.coverTapAction)
         assertFalse(decoded.uiCustomization.showNpSleepTimerPill)

@@ -169,6 +169,12 @@ class MainActivity : ComponentActivity() {
                     importedFonts = fontConfig.importedFonts
                 )
             }
+            val lyricFontIsStatic = remember(fontConfig, downloadedCatalogFontIds, cachedGoogleFonts) {
+                viewModel.fontManager.isSelectionStaticWeight(
+                    selection = fontConfig.effectiveLyricFont,
+                    config = fontConfig
+                )
+            }
             DisposableEffect(darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) {
@@ -193,7 +199,8 @@ class MainActivity : ComponentActivity() {
             AuralisTheme(
                 darkTheme = darkTheme,
                 appFontFamily = appFontFamily,
-                lyricFontFamily = lyricFontFamily
+                lyricFontFamily = lyricFontFamily,
+                lyricFontIsStatic = lyricFontIsStatic
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),

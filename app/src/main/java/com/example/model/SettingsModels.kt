@@ -558,18 +558,26 @@ enum class FontDownloadChannel(
     val label: String,
     val subtitle: String
 ) {
-    JSDELIVR("jsDelivr CDN", "全球加速节点，默认推荐"),
-    FASTLY("Fastly 镜像", "备用 jsDelivr Fastly 线路"),
-    GCORE("GCore 镜像", "亚太及国内访问常更稳定"),
-    GITHUB_RAW("GitHub Raw", "官方源码直连（需良好网络）");
+    FASTLY("Fastly 镜像", "高速稳定并支持精确进度（默认推荐）"),
+    GITHUB_RAW("GitHub Raw", "官方源码直连，支持精确进度"),
+    JSDELIVR("jsDelivr CDN", "全球节点（部分资源无精确总大小）"),
+    GCORE("GCore 镜像", "亚太备用镜像（失败将自动回退其他线路）");
 
     companion object {
         fun fromStored(raw: String?): FontDownloadChannel {
-            if (raw.isNullOrBlank()) return JSDELIVR
-            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: JSDELIVR
+            if (raw.isNullOrBlank()) return FASTLY
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FASTLY
         }
     }
 }
+
+data class FontDownloadProgress(
+    val fraction: Float,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val isEstimatedTotal: Boolean = false,
+    val activeChannelLabel: String = ""
+)
 
 data class FontSelection(
     val sourceType: AppFontSourceType = AppFontSourceType.BUILT_IN,
@@ -600,7 +608,7 @@ data class FontConfig(
     val lyricFollowsAppFont: Boolean = true,
     val lyricFont: FontSelection = FontSelection(),
     val offlineFallbackFont: FontSelection = FontSelection(),
-    val downloadChannel: FontDownloadChannel = FontDownloadChannel.JSDELIVR,
+    val downloadChannel: FontDownloadChannel = FontDownloadChannel.FASTLY,
     val importedFonts: List<ImportedFontRecord> = emptyList()
 ) {
     val effectiveLyricFont: FontSelection

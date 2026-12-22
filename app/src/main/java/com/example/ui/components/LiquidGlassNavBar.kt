@@ -158,65 +158,72 @@ fun LiquidGlassNavBar(
         }
     }
 
-    // Enhanced Apple-style liquid glass lens inflation while pressing & dragging
+    // Restrained crystalline iOS 26-inspired optical lens inflation while pressing & dragging
     val isEngaged = isScrubbing || pressedTabIndex >= 0
     val lensScaleX by animateFloatAsState(
         targetValue = when {
-            isScrubbing -> 1.11f
-            pressedTabIndex >= 0 -> 1.05f
+            isScrubbing -> 1.07f
+            pressedTabIndex >= 0 -> 1.035f
             else -> 1f
         },
         animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 460f
+            dampingRatio = 0.68f,
+            stiffness = 440f
         ),
         label = "liquid_lens_scale_x"
     )
     val lensScaleY by animateFloatAsState(
         targetValue = when {
-            isScrubbing -> 1.16f
-            pressedTabIndex >= 0 -> 1.07f
+            isScrubbing -> 1.12f
+            pressedTabIndex >= 0 -> 1.055f
             else -> 1f
         },
         animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 460f
+            dampingRatio = 0.68f,
+            stiffness = 440f
         ),
         label = "liquid_lens_scale_y"
     )
     val lensGlowAlpha by animateFloatAsState(
         targetValue = when {
             isScrubbing -> 1f
-            pressedTabIndex >= 0 -> 0.55f
+            pressedTabIndex >= 0 -> 0.50f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = 190),
         label = "liquid_lens_glow_alpha"
     )
 
     val capsuleShape = RoundedCornerShape(32.dp)
     val pillShape = RoundedCornerShape(26.dp)
     val dynamicAuraAccent = Color(auraPalette.primaryHex)
-    val dynamicGlowTint = Color(auraPalette.glowHex)
     val activeAccent = if (visualEffectsEnhanced) dynamicAuraAccent else accentColor
 
+    // Pure crystalline glass droplet fill (understated neutral sheen, zero garish colored blob)
     val activeLensBrush = if (darkTheme) {
         Brush.verticalGradient(
             listOf(
                 Color.White.copy(
                     alpha = when {
-                        isScrubbing -> 0.50f
-                        pressedTabIndex >= 0 -> 0.40f
-                        visualEffectsEnhanced -> 0.28f
-                        else -> 0.22f
+                        isScrubbing -> 0.27f
+                        pressedTabIndex >= 0 -> 0.22f
+                        visualEffectsEnhanced -> 0.17f
+                        else -> 0.14f
+                    }
+                ),
+                Color.White.copy(
+                    alpha = when {
+                        isScrubbing -> 0.12f
+                        pressedTabIndex >= 0 -> 0.10f
+                        visualEffectsEnhanced -> 0.08f
+                        else -> 0.06f
                     }
                 ),
                 activeAccent.copy(
                     alpha = when {
-                        isScrubbing -> 0.40f
-                        pressedTabIndex >= 0 -> 0.30f
-                        visualEffectsEnhanced -> 0.28f
-                        else -> 0.18f
+                        isScrubbing -> 0.11f
+                        pressedTabIndex >= 0 -> 0.09f
+                        else -> 0.07f
                     }
                 )
             )
@@ -226,20 +233,13 @@ fun LiquidGlassNavBar(
             listOf(
                 Color.White.copy(
                     alpha = when {
-                        isScrubbing -> 0.96f
+                        isScrubbing -> 0.94f
                         pressedTabIndex >= 0 -> 0.88f
                         visualEffectsEnhanced -> 0.80f
-                        else -> 0.72f
+                        else -> 0.74f
                     }
                 ),
-                accentColor.copy(
-                    alpha = when {
-                        isScrubbing -> 0.24f
-                        pressedTabIndex >= 0 -> 0.18f
-                        visualEffectsEnhanced -> 0.14f
-                        else -> 0.10f
-                    }
-                )
+                Color(0xFFF2F3F8).copy(alpha = if (isScrubbing) 0.76f else 0.60f)
             )
         )
     }
@@ -247,16 +247,17 @@ fun LiquidGlassNavBar(
     val activeLensBorder = if (darkTheme) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (isEngaged) 0.82f else if (visualEffectsEnhanced) 0.56f else 0.36f),
-                activeAccent.copy(alpha = if (isScrubbing) 0.68f else 0.28f),
-                dynamicGlowTint.copy(alpha = if (isScrubbing) 0.46f else 0.16f)
+                Color.White.copy(alpha = if (isEngaged) 0.72f else if (visualEffectsEnhanced) 0.42f else 0.28f),
+                Color.White.copy(alpha = if (isScrubbing) 0.18f else 0.10f),
+                Color.White.copy(alpha = if (isScrubbing) 0.34f else 0.14f)
             )
         )
     } else {
         Brush.verticalGradient(
             listOf(
                 Color.White.copy(alpha = 1f),
-                accentColor.copy(alpha = if (isScrubbing) 0.56f else 0.28f)
+                Color.Black.copy(alpha = if (isScrubbing) 0.08f else 0.04f),
+                Color.White.copy(alpha = 0.78f)
             )
         )
     }
@@ -441,21 +442,20 @@ fun LiquidGlassNavBar(
                             modifier = Modifier
                                 .matchParentSize()
                                 .graphicsLayer {
-                                    scaleX = 1.24f
-                                    scaleY = 1.38f
+                                    scaleX = 1.08f
+                                    scaleY = 1.16f
                                     clip = false
                                 }
                         ) {
-                            val radius = size.maxDimension * 0.62f
                             drawRoundRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        (if (darkTheme) Color.White else activeAccent).copy(alpha = (if (darkTheme) 0.28f else 0.16f) * lensGlowAlpha),
-                                        activeAccent.copy(alpha = (if (darkTheme) 0.34f else 0.18f) * lensGlowAlpha),
+                                        Color.White.copy(alpha = (if (darkTheme) 0.13f else 0.22f) * lensGlowAlpha),
+                                        activeAccent.copy(alpha = (if (darkTheme) 0.09f else 0.06f) * lensGlowAlpha),
                                         Color.Transparent
                                     ),
                                     center = center,
-                                    radius = radius
+                                    radius = size.maxDimension * 0.56f
                                 ),
                                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.6f, size.height * 0.6f)
                             )
@@ -465,33 +465,41 @@ fun LiquidGlassNavBar(
                         modifier = Modifier
                             .fillMaxSize()
                             .shadow(
-                                elevation = if (isEngaged) (12f * lensGlowAlpha).dp else 0.dp,
+                                elevation = if (isEngaged) (8f * lensGlowAlpha).dp else 0.dp,
                                 shape = pillShape,
-                                ambientColor = activeAccent.copy(alpha = (if (darkTheme) 0.50f else 0.22f) * lensGlowAlpha),
-                                spotColor = activeAccent.copy(alpha = (if (darkTheme) 0.65f else 0.28f) * lensGlowAlpha)
+                                ambientColor = Color.Black.copy(alpha = (if (darkTheme) 0.40f else 0.10f) * lensGlowAlpha),
+                                spotColor = Color.Black.copy(alpha = (if (darkTheme) 0.50f else 0.12f) * lensGlowAlpha)
                             )
                             .clip(pillShape)
                             .background(activeLensBrush)
-                            .then(
-                                if (lensGlowAlpha > 0.05f) {
-                                    Modifier.background(
-                                        Brush.radialGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = (if (darkTheme) 0.26f else 0.42f) * lensGlowAlpha),
-                                                Color.Transparent
-                                            )
-                                        )
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
                             .border(
-                                width = if (isScrubbing) 1.45.dp else if (pressedTabIndex >= 0) 1.2.dp else 0.9.dp,
+                                width = if (isScrubbing) 1.05.dp else if (pressedTabIndex >= 0) 0.95.dp else 0.8.dp,
                                 brush = activeLensBorder,
                                 shape = pillShape
                             )
-                    )
+                    ) {
+                        // Delicate upper-edge optical caustic sheen (gives crisp physical lens depth)
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(16.dp)
+                                .align(Alignment.TopCenter)
+                        ) {
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = if (isEngaged) 0.46f else 0.22f),
+                                        Color.Transparent
+                                    )
+                                ),
+                                start = Offset(size.width * 0.18f, 1.5f),
+                                end = Offset(size.width * 0.82f, 1.5f),
+                                strokeWidth = 2.0f,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        }
+                    }
                 }
 
                 Row(

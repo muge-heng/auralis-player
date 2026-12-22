@@ -75,6 +75,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +97,7 @@ import com.example.model.lyricFontScaleLabel
 import com.example.model.snapLyricFontScaleIndex
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.LocalAuralisLyricFontFamily
+import com.example.ui.theme.LocalAuralisLyricFontIsStatic
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1055,25 +1058,44 @@ private fun LyricLineRow(
                 }
             }
         } else {
+            val isStaticFont = LocalAuralisLyricFontIsStatic.current
+            val effectiveWeight = if (isActive) activeFontWeight else inactiveFontWeight
+            val opticalStrokePx = resolveOpticalBoldStrokePx(
+                weightValue = effectiveWeight.weight,
+                fontSizePx = with(LocalDensity.current) { fontSizeSp.toPx() },
+                isStaticFont = isStaticFont
+            )
             val textColor by animateColorAsState(
                 targetValue = if (isActive) baseInk else baseInk.copy(alpha = 0.88f),
                 animationSpec = tween(280),
                 label = "line_color"
             )
-            Text(
-                text = line.text,
+            val lineStyle = MaterialTheme.typography.headlineMedium.copy(
                 fontFamily = lyricFontFamily,
-                fontWeight = if (isActive) activeFontWeight else inactiveFontWeight,
+                fontWeight = effectiveWeight,
                 fontSize = fontSizeSp,
                 lineHeight = lineHeightSp,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontFamily = lyricFontFamily,
-                    fontWeight = if (isActive) activeFontWeight else inactiveFontWeight,
-                    shadow = activeShadow
-                ),
-                color = textColor,
-                modifier = Modifier.fillMaxWidth(safeContentWidthFraction)
+                shadow = activeShadow
             )
+            Box(modifier = Modifier.fillMaxWidth(safeContentWidthFraction)) {
+                if (opticalStrokePx > 0.1f) {
+                    Text(
+                        text = line.text,
+                        style = lineStyle.copy(
+                            shadow = Shadow.None,
+                            drawStyle = Stroke(width = opticalStrokePx, join = StrokeJoin.Round)
+                        ),
+                        color = textColor,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    text = line.text,
+                    style = lineStyle,
+                    color = textColor,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         if (showTranslation && !line.translation.isNullOrBlank()) {
@@ -1132,22 +1154,55 @@ private fun KaraokeWordToken(
         )
     }
 
-    Text(
-        text = word.text,
+    val isStaticFont = LocalAuralisLyricFontIsStatic.current
+    val opticalStrokePx = resolveOpticalBoldStrokePx(
+        weightValue = fontWeight.weight,
+        fontSizePx = with(LocalDensity.current) { fontSizeSp.sp.toPx() },
+        isStaticFont = isStaticFont
+    )
+    val wordStyle = MaterialTheme.typography.headlineMedium.copy(
         fontFamily = fontFamily,
         fontWeight = fontWeight,
         fontSize = fontSizeSp.sp,
         lineHeight = (fontSizeSp * 1.38f).sp,
-        style = MaterialTheme.typography.headlineMedium.copy(
-            fontFamily = fontFamily,
-            fontWeight = fontWeight,
-            brush = wordBrush,
-            shadow = if (progress > 0.05f) glowShadow else Shadow.None
-        ),
+        brush = wordBrush,
+        shadow = if (progress > 0.05f) glowShadow else Shadow.None
+    )
+
+    Box(
         modifier = Modifier
             .padding(top = 3.dp)
             .offset(y = floatLift)
-    )
+    ) {
+        if (opticalStrokePx > 0.1f) {
+            Text(
+                text = word.text,
+                style = wordStyle.copy(
+                    shadow = Shadow.None,
+                    drawStyle = Stroke(width = opticalStrokePx, join = StrokeJoin.Round)
+                )
+            )
+        }
+        Text(
+            text = word.text,
+            style = wordStyle
+        )
+    }
+}
+
+/**
+ * Computes a refined, non-blobby optical stroke width for static single-weight TTF/OTF fonts
+ * (e.g., Noto Sans SC Regular, LXGW WenKai Lite, Ma Shan Zheng, imported static fonts) so
+ * adjusting the 300..900 weight slider produces genuine visible weight steps across every font.
+ */
+internal fun resolveOpticalBoldStrokePx(
+    weightValue: Int,
+    fontSizePx: Float,
+    isStaticFont: Boolean
+): Float {
+    if (!isStaticFont || weightValue <= 500) return 0f
+    val factor = ((weightValue - 500) / 400f).coerceIn(0f, 1f)
+    return (fontSizePx * (0.014f + 0.044f * factor)).coerceAtLeast(0f)
 }
 
 @Composable

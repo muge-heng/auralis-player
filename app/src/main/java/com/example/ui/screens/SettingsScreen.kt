@@ -81,6 +81,7 @@ import com.example.model.DangerZoneAction
 import com.example.model.DeletionGuardMode
 import com.example.model.FontConfig
 import com.example.model.FontDownloadChannel
+import com.example.model.FontDownloadProgress
 import com.example.model.FontSelection
 import com.example.model.HapticProfile
 import com.example.model.ImportedFontRecord
@@ -113,7 +114,7 @@ fun SettingsScreen(
     fontConfig: FontConfig = FontConfig(),
     downloadedCatalogFontIds: Set<String> = emptySet(),
     cachedGoogleFonts: List<CachedGoogleFontInfo> = emptyList(),
-    downloadingFontProgress: Map<String, Float> = emptyMap(),
+    downloadingFontProgress: Map<String, FontDownloadProgress> = emptyMap(),
     uiCustomization: UiCustomizationConfig = UiCustomizationConfig(),
     onSetDarkTheme: (Boolean) -> Unit,
     onSetNavBarStyle: (NavBarStyle) -> Unit,
@@ -158,13 +159,21 @@ fun SettingsScreen(
     var showVisualEnhanceConfirmDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = activeSection != SettingsSection.HUB) {
-        onSelectSection(SettingsSection.HUB)
+        val backTarget = when (activeSection) {
+            SettingsSection.UI_CUSTOMIZATION_PLAYER,
+            SettingsSection.UI_CUSTOMIZATION_LIBRARY -> SettingsSection.UI_CUSTOMIZATION
+            else -> SettingsSection.HUB
+        }
+        onSelectSection(backTarget)
     }
 
     AnimatedContent(
         targetState = activeSection,
         transitionSpec = {
-            if (targetState == SettingsSection.HUB) {
+            val isReturningToHub = targetState == SettingsSection.HUB
+            val isReturningToUiHub = targetState == SettingsSection.UI_CUSTOMIZATION &&
+                (initialState == SettingsSection.UI_CUSTOMIZATION_PLAYER || initialState == SettingsSection.UI_CUSTOMIZATION_LIBRARY)
+            if (isReturningToHub || isReturningToUiHub) {
                 (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(200))) togetherWith
                     (slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(180)))
             } else {
@@ -217,6 +226,10 @@ fun SettingsScreen(
             SettingsSection.PLAYBACK_TRANSITION -> PlaybackTransitionSettingsSubPage(
                 audioTransition = audioTransition,
                 onUpdateAudioTransition = onUpdateAudioTransition,
+                coverTapAction = uiCustomization.coverTapAction,
+                onSelectCoverTapAction = { action ->
+                    onUpdateUiCustomization(uiCustomization.copy(coverTapAction = action))
+                },
                 onBack = { onSelectSection(SettingsSection.HUB) },
                 contentBottomPadding = subPageBottomPadding
             )
@@ -243,7 +256,23 @@ fun SettingsScreen(
                 uiCustomization = uiCustomization,
                 onUpdateUiCustomization = onUpdateUiCustomization,
                 onApplyPreset = onApplyUiPreset,
+                onOpenPlayerSubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_PLAYER) },
+                onOpenLibrarySubPage = { onSelectSection(SettingsSection.UI_CUSTOMIZATION_LIBRARY) },
                 onBack = { onSelectSection(SettingsSection.HUB) },
+                contentBottomPadding = subPageBottomPadding
+            )
+
+            SettingsSection.UI_CUSTOMIZATION_PLAYER -> UiCustomizationPlayerSubPage(
+                uiCustomization = uiCustomization,
+                onUpdateUiCustomization = onUpdateUiCustomization,
+                onBack = { onSelectSection(SettingsSection.UI_CUSTOMIZATION) },
+                contentBottomPadding = subPageBottomPadding
+            )
+
+            SettingsSection.UI_CUSTOMIZATION_LIBRARY -> UiCustomizationLibrarySubPage(
+                uiCustomization = uiCustomization,
+                onUpdateUiCustomization = onUpdateUiCustomization,
+                onBack = { onSelectSection(SettingsSection.UI_CUSTOMIZATION) },
                 contentBottomPadding = subPageBottomPadding
             )
 
@@ -644,7 +673,7 @@ private fun SettingsHubContent(
                     icon = Icons.Rounded.Palette,
                     iconTint = EmeraldLossless,
                     title = SettingsSection.UI_CUSTOMIZATION.title,
-                    summary = "${uiCustomization.matchingPreset().label} · ${if (uiCustomization.hideAllAiFeatures) "已隐藏 AI" else "保留 AI"} · 封面${uiCustomization.coverTapAction.shortLabel}",
+                    summary = "${uiCustomization.matchingPreset().label} · ${if (uiCustomization.hideAllAiFeatures) "已隐藏 AI" else "保留 AI"} · 分级显隐与预览",
                     badge = if (uiCustomization.hideAllAiFeatures) "纯净" else null,
                     badgeColor = EmeraldLossless,
                     onClick = { onNavigateSection(SettingsSection.UI_CUSTOMIZATION) },
@@ -659,7 +688,7 @@ private fun SettingsHubContent(
                     icon = Icons.Rounded.SwapHoriz,
                     iconTint = Color(0xFF42A5F5),
                     title = SettingsSection.PLAYBACK_TRANSITION.title,
-                    summary = transitionSummary,
+                    summary = "$transitionSummary · 封面${uiCustomization.coverTapAction.shortLabel}",
                     badge = if (audioTransition.mode != AudioTransitionMode.GAPLESS) audioTransition.mode.shortLabel else null,
                     badgeColor = Color(0xFF42A5F5),
                     onClick = { onNavigateSection(SettingsSection.PLAYBACK_TRANSITION) },

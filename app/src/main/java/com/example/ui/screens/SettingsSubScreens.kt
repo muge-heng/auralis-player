@@ -147,11 +147,19 @@ enum class SettingsSection(
     ),
     UI_CUSTOMIZATION(
         title = "界面自定义",
-        subtitle = "隐藏 AI 功能、精简播放页按钮、封面交互与一键预设方案"
+        subtitle = "一键预设、隐藏全部 AI 与三级页面精细定制"
+    ),
+    UI_CUSTOMIZATION_PLAYER(
+        title = "播放页元素显隐",
+        subtitle = "顶部专辑栏、光晕、工具胶囊与底部播控栏（含对比图示）"
+    ),
+    UI_CUSTOMIZATION_LIBRARY(
+        title = "曲库与底栏精简",
+        subtitle = "MiniPlayer 角标、曲库格式筛选与播放页单点 AI 按钮"
     ),
     PLAYBACK_TRANSITION(
         title = "播放与过渡",
-        subtitle = "切歌衔接方式、淡入淡出时长与播放控制"
+        subtitle = "切歌衔接方式、封面点击交互与播放控制"
     ),
     LYRICS(
         title = "歌词与舞台",
@@ -704,6 +712,8 @@ internal fun AppearanceSettingsSubPage(
 internal fun PlaybackTransitionSettingsSubPage(
     audioTransition: AudioTransitionConfig,
     onUpdateAudioTransition: (AudioTransitionConfig) -> Unit,
+    coverTapAction: com.example.model.CoverTapAction = com.example.model.CoverTapAction.FLIP_INFO,
+    onSelectCoverTapAction: (com.example.model.CoverTapAction) -> Unit = {},
     onBack: () -> Unit,
     contentBottomPadding: Int
 ) {
@@ -956,6 +966,13 @@ internal fun PlaybackTransitionSettingsSubPage(
                 )
             }
         }
+
+        item {
+            CoverTapActionSettingsCard(
+                selectedAction = coverTapAction,
+                onSelectAction = onSelectCoverTapAction
+            )
+        }
     }
 }
 
@@ -1121,6 +1138,20 @@ internal fun LyricsSettingsSubPage(
                 title = "多源逐字歌词视觉引擎",
                 subtitle = "适配网易云 / QQ音乐 / 酷狗 / LRCLIB 及本地 .qrc/.yrc/.krc/.lrc/.ttml"
             ) {
+                val isStaticLyricFont = com.example.ui.theme.LocalAuralisLyricFontIsStatic.current
+                val previewFontSizeSp = (18f * lyricSettings.fontScale).sp
+                val previewLineHeightSp = (24f * lyricSettings.fontScale).sp
+                val previewStrokePx = com.example.ui.components.resolveOpticalBoldStrokePx(
+                    weightValue = lyricSettings.fontWeight.coerceIn(300, 900),
+                    fontSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { previewFontSizeSp.toPx() },
+                    isStaticFont = isStaticLyricFont
+                )
+                val previewStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = lyricFontFamily,
+                    fontWeight = FontWeight(lyricSettings.fontWeight.coerceIn(300, 900)),
+                    fontSize = previewFontSizeSp,
+                    lineHeight = previewLineHeightSp
+                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1128,13 +1159,29 @@ internal fun LyricsSettingsSubPage(
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
+                    if (previewStrokePx > 0.1f) {
+                        Text(
+                            text = "流光声场中，每一行歌词皆清晰可感 · Auralis",
+                            style = previewStyle.copy(
+                                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                                    width = previewStrokePx,
+                                    join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                )
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     Text(
                         text = "流光声场中，每一行歌词皆清晰可感 · Auralis",
-                        fontFamily = lyricFontFamily,
-                        fontWeight = FontWeight(lyricSettings.fontWeight.coerceIn(300, 900)),
-                        fontSize = (18f * lyricSettings.fontScale).sp,
-                        lineHeight = (24f * lyricSettings.fontScale).sp,
+                        style = previewStyle,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (isStaticLyricFont) {
+                    Text(
+                        text = "当前字体为单字重静态文件，已自动启用光学字重渲染以响应 300–900 调节",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 

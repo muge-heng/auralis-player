@@ -17,6 +17,7 @@ import com.example.model.LyricSource
 val LocalAuralisDarkTheme = staticCompositionLocalOf { true }
 val LocalAuralisAppFontFamily = staticCompositionLocalOf<FontFamily?> { null }
 val LocalAuralisLyricFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.SansSerif }
+val LocalAuralisLyricFontIsStatic = staticCompositionLocalOf { false }
 
 /**
  * Theme-adaptive signature gold accent:
@@ -118,6 +119,7 @@ fun AuralisTheme(
     darkTheme: Boolean = true,
     appFontFamily: FontFamily? = null,
     lyricFontFamily: FontFamily? = null,
+    lyricFontIsStatic: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) AuralisDarkColorScheme else AuralisLightColorScheme
@@ -128,7 +130,8 @@ fun AuralisTheme(
     CompositionLocalProvider(
         LocalAuralisDarkTheme provides darkTheme,
         LocalAuralisAppFontFamily provides appFontFamily,
-        LocalAuralisLyricFontFamily provides resolvedLyricFont
+        LocalAuralisLyricFontFamily provides resolvedLyricFont,
+        LocalAuralisLyricFontIsStatic provides lyricFontIsStatic
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
