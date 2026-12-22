@@ -8,11 +8,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import com.squareup.moshi.Moshi
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
-import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -253,38 +251,50 @@ class AppUpdateManager(private val context: Context) {
 
         fun parseReleaseJson(rawJson: String): RemoteReleaseInfo {
             val cleanJson = rawJson.trim().removePrefix("\uFEFF")
-            val parsed = JSONTokener(cleanJson).nextValue()
-            val obj: JSONObject = when (parsed) {
-                is JSONObject -> parsed
-                is JSONArray -> {
-                    if (parsed.length() == 0) error("仓库暂未发布任何 Release")
-                    parsed.getJSONObject(0)
+            val moshi = Moshi.Builder().build()
+            val parsed = runCatching {
+                moshi.adapter(Any::class.java).fromJson(cleanJson)
+            }.getOrElse { err ->
+                error("无法解析 GitHub Release 响应：${err.message}")
+            }
+            @Suppress("UNCHECKED_CAST")
+            val obj: Map<String, Any?> = when (parsed) {
+                is Map<*, *> -> parsed as Map<String, Any?>
+                is List<*> -> {
+                    if (parsed.isEmpty()) error("仓库暂未发布任何 Release")
+                    (parsed.firstOrNull() as? Map<String, Any?>)
+                        ?: error("GitHub Release 数据格式异常")
                 }
                 else -> error("无法解析 GitHub Release 响应")
             }
 
-            val tagName = obj.optString("tag_name", "").trim()
+            fun strField(map: Map<String, Any?>, key: String): String =
+                (map[key] as? String).orEmpty()
+
+            val tagName = strField(obj, "tag_name").trim()
+            val rawName = strField(obj, "name")
             val versionName = normalizeVersion(tagName).ifBlank {
-                normalizeVersion(obj.optString("name", ""))
+                normalizeVersion(rawName)
             }
-            val title = obj.optString("name", tagName).ifBlank { "Auralis $tagName" }
-            val bodyMarkdown = obj.optString("body", "").removePrefix("\uFEFF").trim()
+            val title = rawName.ifBlank { "Auralis $tagName" }
+            val bodyMarkdown = strField(obj, "body").removePrefix("\uFEFF").trim()
                 .ifBlank { "该版本未填写详细更新公告，可点击下方在浏览器中查看发布详情。" }
-            val publishedAt = obj.optString("published_at", "").take(10)
-            val htmlUrl = obj.optString("html_url", RELEASES_PAGE_URL).ifBlank { RELEASES_PAGE_URL }
+            val publishedAt = strField(obj, "published_at").take(10)
+            val htmlUrl = strField(obj, "html_url").ifBlank { RELEASES_PAGE_URL }
 
             var apkName: String? = null
             var apkUrl: String? = null
             var apkSize = 0L
-            val assets = obj.optJSONArray("assets")
+            val assets = obj["assets"] as? List<*>
             if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name", "")
+                for (entry in assets) {
+                    @Suppress("UNCHECKED_CAST")
+                    val asset = entry as? Map<String, Any?> ?: continue
+                    val name = strField(asset, "name")
                     if (name.endsWith(".apk", ignoreCase = true)) {
                         apkName = name
-                        apkUrl = asset.optString("browser_download_url", "").ifBlank { null }
-                        apkSize = asset.optLong("size", 0L)
+                        apkUrl = strField(asset, "browser_download_url").ifBlank { null }
+                        apkSize = (asset["size"] as? Number)?.toLong() ?: 0L
                         break
                     }
                 }

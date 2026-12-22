@@ -2619,7 +2619,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectUpdateDownloadChannel(channel: UpdateDownloadChannel) {
-        haptics.tick()
+        haptics.tickLight()
         _selectedUpdateChannel.value = channel
     }
 
