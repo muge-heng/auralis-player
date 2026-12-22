@@ -17,10 +17,10 @@ data class PreReleaseMilestone(
  */
 object AppVersionInfo {
     const val APP_DISPLAY_NAME = "Auralis"
-    const val CURRENT_VERSION = "1.1.0"
-    const val PREVIOUS_VERSION = "1.0.3"
+    const val CURRENT_VERSION = "1.1.1"
+    const val PREVIOUS_VERSION = "1.1.0"
     const val FIRST_PUBLIC_VERSION = "0.9.0"
-    const val APK_COMPAT_LABEL = "安装包版本 1.1.0 (Build 4)"
+    const val APK_COMPAT_LABEL = "安装包版本 1.1.1 (Build 5)"
 
     const val PRE_RELEASE_NOTE =
         "v0.9.0 是第一个在 GitHub 公开维护的版本。在此之前的早期开发阶段未单独切分版本号，应用历经了以下核心演进路径："
@@ -46,8 +46,21 @@ object AppVersionInfo {
 
     val RELEASE_NOTES: List<AppReleaseNote> = listOf(
         AppReleaseNote(
-            version = "1.1.0",
+            version = "1.1.1",
             tag = "当前版本",
+            title = "流体云封面同步修复 · 跨品牌通知栏实时歌词 · 人声接唱智能滤词 · 检查更新下载体验重构",
+            highlights = listOf(
+                "修复系统媒体控制 / 流体云无法自动识别专辑封面的问题：在 MediaSession 元数据中直接嵌入经 LRU 压缩的 JPEG 封面字节流并剔除系统不可读的私有 file:// 路径，首帧即同步系统通知栏与胶囊封面。",
+                "新增「通知栏 / 流体云实时歌词」开关（歌词与舞台）：播放静置 3 秒后自动将媒体控制歌名行切换为当前歌词并随唱词实时滚动，歌手行合并显示「歌名 - 歌手」，通用 MediaSession 协议全品牌适用。",
+                "全面升级「人声接唱（跳过前尾奏）」开头/结尾制作信息过滤算法：综合空格分隔、括号标签、自定义键名、歌名/歌手标题行、前置聚类前瞻及间奏间隔等多重信号，精准识别第一句与最后一句真正唱出的歌词。",
+                "优化「检查更新」下载体验：界面精简命名为「检查更新」，更换高速可用下载镜像（gh-proxy.org / cdn.gh-proxy.com / hk.gh-proxy.com），支持实时网速显示、取消下载、失败原地重试（保留版本信息与渠道选择）以及 GitHub API 403/429 限流网页直连兜底。",
+                "支持隐藏设置页「硬件均衡器」快捷卡片（界面自定义 -> 主界面与列表细节），并精简 Google 字体输入框提示语避免换行拥挤。",
+                "同步更新 Android 安装包版本号至 versionName 1.1.1（versionCode 5）。"
+            )
+        ),
+        AppReleaseNote(
+            version = "1.1.0",
+            tag = "历史版本",
             title = "全栈字体引擎 · 界面自定义与预设 · 封面 3D 交互 · 多项关键体验与逻辑修复",
             highlights = listOf(
                 "全新「字体与排版」引擎：支持手动导入本地 TTF/OTF/TTC 字体、内置开源字体多渠道下载（jsDelivr / Fastly / GCore / GitHub Raw），以及 Google 在线字体自动本地缓存与离线回退字体选择；支持全局应用字体与歌词专用字体独立配置。",

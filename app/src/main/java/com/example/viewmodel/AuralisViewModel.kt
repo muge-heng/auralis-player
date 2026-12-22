@@ -82,10 +82,13 @@ import com.example.model.UiPreset
 import com.example.ui.components.openExternalUrl
 import com.example.model.normalizeEqBands
 import com.example.playback.AcousticDspEngine
+import com.example.playback.ArtworkBytesCache
+import com.example.playback.DualDeckServiceBridge
 import com.example.playback.HapticEngine
 import com.example.playback.PaletteExtractor
 import com.example.playback.PlaybackController
 import com.example.playback.PlaybackState
+import com.example.playback.resolveSystemMediaLyricDisplay
 import com.example.ui.components.buildTrackArtworkRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -264,10 +267,11 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
     private val _appUpdateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val appUpdateState: StateFlow<AppUpdateState> = _appUpdateState.asStateFlow()
 
-    private val _selectedUpdateChannel = MutableStateFlow(UpdateDownloadChannel.GH_PROXY_ONE)
+    private val _selectedUpdateChannel = MutableStateFlow(UpdateDownloadChannel.GH_PROXY_ORG)
     val selectedUpdateChannel: StateFlow<UpdateDownloadChannel> = _selectedUpdateChannel.asStateFlow()
 
-    private var updateDownloadJob: kotlinx.coroutines.Job? = null
+    private var updateDownloadJob: Job? = null
+    private var lastFetchedRelease: RemoteReleaseInfo? = null
 
     private val _isBootDataReady = MutableStateFlow(false)
     val isBootDataReady: StateFlow<Boolean> = _isBootDataReady.asStateFlow()
@@ -600,6 +604,58 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 }
+        }
+        viewModelScope.launch {
+            var lastTrackId: String? = null
+            var lastPositionMs = -1L
+            var playSteadySinceElapsedMs = 0L
+            var lastPushedKey: Triple<String, String?, String?>? = null
+
+            combine(
+                playbackState,
+                _currentLyric,
+                prefs.lyricSettingsFlow.map { it.enableSystemMediaLyrics }.distinctUntilChanged()
+            ) { state, lyric, enabled ->
+                Triple(state, lyric, enabled)
+            }.collect { (state, lyric, enabled) ->
+                val track = state.currentTrack
+                if (track == null || !state.isPlaying || !enabled) {
+                    playSteadySinceElapsedMs = 0L
+                    lastTrackId = track?.id
+                    lastPositionMs = state.positionMs
+                    val nextKey = Triple(track?.id.orEmpty(), null, null)
+                    if (lastPushedKey != nextKey) {
+                        lastPushedKey = nextKey
+                        DualDeckServiceBridge.pushLyricOverride(track?.id.orEmpty(), null, null)
+                    }
+                    return@collect
+                }
+
+                val nowMono = android.os.SystemClock.elapsedRealtime()
+                val jumpedOrChanged = track.id != lastTrackId ||
+                    (lastPositionMs >= 0L && kotlin.math.abs(state.positionMs - lastPositionMs) > 1_500L)
+                if (playSteadySinceElapsedMs == 0L || jumpedOrChanged) {
+                    playSteadySinceElapsedMs = nowMono
+                }
+                lastTrackId = track.id
+                lastPositionMs = state.positionMs
+
+                val elapsed = (nowMono - playSteadySinceElapsedMs).coerceAtLeast(0L)
+                val resolved = resolveSystemMediaLyricDisplay(
+                    enabled = true,
+                    isPlaying = true,
+                    track = track,
+                    lyrics = lyric,
+                    positionMs = state.positionMs,
+                    continuousPlayElapsedMs = elapsed,
+                    idleDelayMs = 3_000L
+                )
+                val nextKey = Triple(track.id, resolved?.title, resolved?.artist)
+                if (nextKey != lastPushedKey) {
+                    lastPushedKey = nextKey
+                    DualDeckServiceBridge.pushLyricOverride(track.id, resolved?.title, resolved?.artist)
+                }
+            }
         }
     }
 
@@ -1422,10 +1478,16 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         // Proactively pre-warm current & adjacent tracks' artwork in Coil memory cache
         // so auto-skipping and rapid Next/Prev transitions never flash a fallback placeholder.
         viewModelScope.launch(Dispatchers.IO) {
+            val activeArtBytes = ArtworkBytesCache.loadOrDecodeArtworkBytes(context, track)
+            DualDeckServiceBridge.pushTrackArtwork(track.id, activeArtBytes)
+
             val curPlayback = playbackState.value
             val targets = listOfNotNull(track, curPlayback.nextTrack, curPlayback.previousTrack).distinctBy { it.id }
             val loader = context.imageLoader
             targets.forEach { t ->
+                if (t.id != track.id) {
+                    ArtworkBytesCache.loadOrDecodeArtworkBytes(context, t)
+                }
                 buildTrackArtworkRequest(context, t.artworkPath, t.albumArtUri, decodeSizePx = 768)?.let {
                     loader.enqueue(it)
                 }
@@ -2604,6 +2666,7 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         _appUpdateState.value = AppUpdateState.Checking
         appUpdateManager.checkLatestRelease(AppVersionInfo.CURRENT_VERSION)
             .onSuccess { remote ->
+                lastFetchedRelease = remote
                 val cmp = AppUpdateManager.compareSemVer(remote.versionName, AppVersionInfo.CURRENT_VERSION)
                 _appUpdateState.value = if (cmp > 0) {
                     AppUpdateState.UpdateAvailable(AppVersionInfo.CURRENT_VERSION, remote)
@@ -2630,7 +2693,26 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        val cur = _appUpdateState.value
+        val rel = (cur as? AppUpdateState.Downloading)?.release ?: lastFetchedRelease
+        if (rel != null) {
+            val cmp = AppUpdateManager.compareSemVer(rel.versionName, AppVersionInfo.CURRENT_VERSION)
+            _appUpdateState.value = if (cmp > 0) {
+                AppUpdateState.UpdateAvailable(AppVersionInfo.CURRENT_VERSION, rel)
+            } else {
+                AppUpdateState.UpToDate(AppVersionInfo.CURRENT_VERSION, rel)
+            }
+        } else {
+            _appUpdateState.value = AppUpdateState.Idle
+        }
+        showBanner("已取消更新下载", StatusToastLevel.INFO)
+    }
+
     fun downloadAppUpdate(release: RemoteReleaseInfo) {
+        lastFetchedRelease = release
         val channel = _selectedUpdateChannel.value
         if (channel == UpdateDownloadChannel.EXTERNAL_BROWSER) {
             openExternalUrlInBrowser(release.apkDownloadUrl ?: release.htmlUrl)
@@ -2638,28 +2720,38 @@ class AuralisViewModel(application: Application) : AndroidViewModel(application)
         }
         updateDownloadJob?.cancel()
         updateDownloadJob = viewModelScope.launch {
+            val scopeJob = coroutineContext[Job]
             _appUpdateState.value = AppUpdateState.Downloading(
                 release = release,
                 channel = channel,
                 fraction = 0.01f,
                 downloadedBytes = 0L,
-                totalBytes = release.apkSizeBytes
+                totalBytes = release.apkSizeBytes,
+                speedBytesPerSec = 0L
             )
-            appUpdateManager.downloadUpdateApk(release, channel) { fraction, downloaded, total ->
-                _appUpdateState.value = AppUpdateState.Downloading(
-                    release = release,
-                    channel = channel,
-                    fraction = fraction,
-                    downloadedBytes = downloaded,
-                    totalBytes = total
-                )
+            appUpdateManager.downloadUpdateApk(release, channel) { fraction, downloaded, total, speed ->
+                if (scopeJob?.isActive == true) {
+                    _appUpdateState.value = AppUpdateState.Downloading(
+                        release = release,
+                        channel = channel,
+                        fraction = fraction,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                        speedBytesPerSec = speed
+                    )
+                }
             }.onSuccess { file ->
                 _appUpdateState.value = AppUpdateState.ReadyToInstall(release, file)
                 showBanner("新版本安装包下载完成", StatusToastLevel.SUCCESS)
                 installDownloadedUpdate(file)
             }.onFailure { err ->
-                _appUpdateState.value = AppUpdateState.Error(
-                    err.message?.takeIf { it.isNotBlank() } ?: "下载安装包失败，建议切换下载渠道重试"
+                if (err is CancellationException || scopeJob?.isCancelled == true) {
+                    return@onFailure
+                }
+                _appUpdateState.value = AppUpdateState.DownloadFailed(
+                    release = release,
+                    channel = channel,
+                    message = err.message?.takeIf { it.isNotBlank() } ?: "下载安装包失败，可切换镜像渠道或重试"
                 )
             }
         }

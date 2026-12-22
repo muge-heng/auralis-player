@@ -524,7 +524,7 @@ internal fun FontSettingsSubPage(
                             OutlinedTextField(
                                 value = customGoogleName,
                                 onValueChange = { customGoogleName = it },
-                                label = { Text("输入任意 Google 字体名，如 Lora") },
+                                label = { Text("输入 Google 字体名", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -1112,7 +1112,8 @@ private enum class UiPreviewKind {
     TOP_AI,
     DECK_AI,
     MINI_BADGE,
-    LIB_CHIPS
+    LIB_CHIPS,
+    SETTINGS_EQ
 }
 
 @Composable
@@ -1158,7 +1159,8 @@ internal fun UiCustomizationSettingsSubPage(
 
     val libVisibleCount = listOf(
         uiCustomization.showMiniPlayerQualityBadge,
-        uiCustomization.showLibraryFormatChips
+        uiCustomization.showLibraryFormatChips,
+        uiCustomization.showSettingsEqCard
     ).count { it }
 
     LazyColumn(
@@ -1320,6 +1322,14 @@ internal fun UiCustomizationSettingsSubPage(
                     onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showLibraryFormatChips = it)) },
                     onShowHelp = { previewSpec = UiTogglePreviewSpec("曲库格式筛选芯片栏", "观察筛选条收起后下方曲目列表上移露出更多空间的效果。", UiPreviewKind.LIB_CHIPS) }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), thickness = 0.5.dp)
+                UiCustomToggleRow(
+                    title = "设置页均衡器入口",
+                    subtitle = "隐藏「声学工坊」顶部的「硬件均衡器」快捷卡片",
+                    checked = uiCustomization.showSettingsEqCard,
+                    onCheckedChange = { onUpdateUiCustomization(uiCustomization.copy(showSettingsEqCard = it)) },
+                    onShowHelp = { previewSpec = UiTogglePreviewSpec("设置页均衡器入口", "观察隐藏声学工坊顶部硬件均衡器卡片后的清爽布局。", UiPreviewKind.SETTINGS_EQ) }
+                )
             }
         }
 
@@ -1429,7 +1439,8 @@ internal fun UiCustomizationPlayerSectionSubPage(
 
     val libVisibleCount = listOf(
         uiCustomization.showMiniPlayerQualityBadge,
-        uiCustomization.showLibraryFormatChips
+        uiCustomization.showLibraryFormatChips,
+        uiCustomization.showSettingsEqCard
     ).count { it }
 
     LazyColumn(
@@ -2361,6 +2372,41 @@ private fun RenderAnimatedUiPreview(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("雪中的心愿 · 星瞳 (FLAC)", fontSize = 9.sp, color = Color.White.copy(alpha = 0.85f))
+            }
+        }
+
+        UiPreviewKind.SETTINGS_EQ -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AnimatedVisibility(visible = visible, enter = horizEnter, exit = horizExit) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RubyAccent.copy(alpha = 0.16f))
+                        .border(0.8.dp, RubyAccent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.Equalizer, null, tint = RubyAccent, modifier = Modifier.size(14.dp))
+                    Text("硬件均衡器", fontSize = 9.sp, color = Color.White)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(Icons.Rounded.LibraryMusic, null, tint = goldAccent, modifier = Modifier.size(14.dp))
+                Text("曲库导入与整理", fontSize = 9.sp, color = Color.White.copy(alpha = 0.85f))
             }
         }
     }

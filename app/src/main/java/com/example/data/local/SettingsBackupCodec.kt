@@ -126,6 +126,7 @@ private data class UiCustomizationBackupDto(
     val showNpScrubberTime: Boolean = true,
     val showMiniPlayerQualityBadge: Boolean = true,
     val showLibraryFormatChips: Boolean = true,
+    val showSettingsEqCard: Boolean = true,
     val coverTapAction: String = CoverTapAction.FLIP_INFO.name
 )
 
@@ -161,7 +162,8 @@ private data class LyricSettingsBackupDto(
     val activeOnlineSource: String = LyricSource.ALL.name,
     val enableLyricBlur: Boolean = true,
     val enableImmersiveLyrics: Boolean = false,
-    val enableElasticLyricWave: Boolean = false
+    val enableElasticLyricWave: Boolean = false,
+    val enableSystemMediaLyrics: Boolean = false
 )
 
 private data class AudioTransitionBackupDto(
@@ -287,7 +289,8 @@ object SettingsBackupCodec {
                 activeOnlineSource = snapshot.lyricSettings.activeOnlineSource.name,
                 enableLyricBlur = snapshot.lyricSettings.enableLyricBlur,
                 enableImmersiveLyrics = snapshot.lyricSettings.enableImmersiveLyrics,
-                enableElasticLyricWave = snapshot.lyricSettings.enableElasticLyricWave
+                enableElasticLyricWave = snapshot.lyricSettings.enableElasticLyricWave,
+                enableSystemMediaLyrics = snapshot.lyricSettings.enableSystemMediaLyrics
             ),
             audioTransition = AudioTransitionBackupDto(
                 mode = snapshot.audioTransition.mode.name,
@@ -391,6 +394,7 @@ object SettingsBackupCodec {
                 showNpScrubberTime = snapshot.uiCustomization.showNpScrubberTime,
                 showMiniPlayerQualityBadge = snapshot.uiCustomization.showMiniPlayerQualityBadge,
                 showLibraryFormatChips = snapshot.uiCustomization.showLibraryFormatChips,
+                showSettingsEqCard = snapshot.uiCustomization.showSettingsEqCard,
                 coverTapAction = snapshot.uiCustomization.coverTapAction.name
             )
         )
@@ -503,7 +507,8 @@ object SettingsBackupCodec {
                     activeOnlineSource = lyricSource,
                     enableLyricBlur = doc.lyrics.enableLyricBlur,
                     enableImmersiveLyrics = doc.lyrics.enableImmersiveLyrics,
-                    enableElasticLyricWave = doc.lyrics.enableElasticLyricWave
+                    enableElasticLyricWave = doc.lyrics.enableElasticLyricWave,
+                    enableSystemMediaLyrics = doc.lyrics.enableSystemMediaLyrics
                 ),
                 audioTransition = AudioTransitionConfig(
                     mode = AudioTransitionMode.fromStored(doc.audioTransition.mode),
@@ -583,6 +588,7 @@ object SettingsBackupCodec {
                         showNpScrubberTime = uc.showNpScrubberTime,
                         showMiniPlayerQualityBadge = uc.showMiniPlayerQualityBadge,
                         showLibraryFormatChips = uc.showLibraryFormatChips,
+                        showSettingsEqCard = uc.showSettingsEqCard,
                         coverTapAction = CoverTapAction.fromStored(uc.coverTapAction)
                     )
                 } ?: UiCustomizationConfig()

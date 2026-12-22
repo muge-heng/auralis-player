@@ -6,11 +6,15 @@ import android.content.Intent
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -25,6 +29,7 @@ import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 import com.example.R
 import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArraySet
 
 private const val SERVICE_TAG = "AuralisPlaybackService"
 
@@ -36,17 +41,43 @@ object DualDeckServiceBridge {
     @Volatile
     private var serviceRef: WeakReference<AuralisPlaybackService>? = null
 
+    @Volatile
+    var latestArtwork: Pair<String, ByteArray>? = null
+        private set
+
+    @Volatile
+    var latestLyricOverride: Triple<String, String?, String?>? = null
+        private set
+
     val current: AuralisPlaybackService?
         get() = serviceRef?.get()
 
     internal fun attach(service: AuralisPlaybackService) {
         serviceRef = WeakReference(service)
+        latestArtwork?.let { (tid, bytes) -> service.updateActiveTrackArtwork(tid, bytes) }
+        latestLyricOverride?.let { (tid, title, artist) ->
+            service.updateActiveMediaLyricOverride(tid, title, artist)
+        }
     }
 
     internal fun detach(service: AuralisPlaybackService) {
         if (serviceRef?.get() === service) {
             serviceRef = null
         }
+    }
+
+    fun pushTrackArtwork(trackId: String, bytes: ByteArray?) {
+        latestArtwork = if (bytes != null && bytes.isNotEmpty()) trackId to bytes else null
+        current?.updateActiveTrackArtwork(trackId, bytes)
+    }
+
+    fun pushLyricOverride(trackId: String, lyricTitle: String?, mergedArtist: String?) {
+        latestLyricOverride = if (!lyricTitle.isNullOrBlank()) {
+            Triple(trackId, lyricTitle, mergedArtist)
+        } else {
+            null
+        }
+        current?.updateActiveMediaLyricOverride(trackId, lyricTitle, mergedArtist)
     }
 }
 
@@ -67,11 +98,104 @@ class AuralisPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var deckA: ExoPlayer
     private lateinit var deckB: ExoPlayer
+    private lateinit var sessionWrapperA: SessionMetadataPlayer
+    private lateinit var sessionWrapperB: SessionMetadataPlayer
     private var activeDeckIndex: Int = 0
     private var fadingOutDeck: ExoPlayer? = null
     private var preCuedTrackKey: String? = null
     private var preCuedStartPositionMs: Long = 0L
     private var sharedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @UnstableApi
+    private class SessionMetadataPlayer(
+        private val wrappedExo: ExoPlayer
+    ) : ForwardingPlayer(wrappedExo) {
+
+        private val attachedListeners = CopyOnWriteArraySet<Player.Listener>()
+
+        @Volatile
+        private var overrideTrackId: String? = null
+        @Volatile
+        private var overrideArtworkBytes: ByteArray? = null
+        @Volatile
+        private var overrideLyricTitle: String? = null
+        @Volatile
+        private var overrideMergedArtist: String? = null
+
+        override fun addListener(listener: Player.Listener) {
+            attachedListeners.add(listener)
+            super.addListener(listener)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            attachedListeners.remove(listener)
+            super.removeListener(listener)
+        }
+
+        fun setTrackArtwork(trackId: String, bytes: ByteArray?) {
+            if (overrideTrackId != trackId) {
+                overrideTrackId = trackId
+                overrideLyricTitle = null
+                overrideMergedArtist = null
+            }
+            overrideArtworkBytes = bytes?.takeIf { it.isNotEmpty() }
+            notifyMetadataUpdated()
+        }
+
+        fun setLyricOverride(trackId: String, lyricTitle: String?, mergedArtist: String?) {
+            if (overrideTrackId != trackId) {
+                overrideTrackId = trackId
+                overrideArtworkBytes = ArtworkBytesCache.getCached(trackId)
+            }
+            overrideLyricTitle = lyricTitle?.takeIf { it.isNotBlank() }
+            overrideMergedArtist = mergedArtist?.takeIf { it.isNotBlank() }
+            notifyMetadataUpdated()
+        }
+
+        private fun notifyMetadataUpdated() {
+            val meta = mediaMetadata
+            attachedListeners.forEach { listener ->
+                runCatching { listener.onMediaMetadataChanged(meta) }
+            }
+        }
+
+        override fun getMediaMetadata(): MediaMetadata {
+            val rawBase = super.getMediaMetadata()
+            val itemMeta = wrappedExo.currentMediaItem?.mediaMetadata
+            val currentTrackId = wrappedExo.currentMediaItem?.mediaId
+            val needsOverlay = currentTrackId != null && currentTrackId == overrideTrackId && (
+                overrideArtworkBytes != null ||
+                    !overrideLyricTitle.isNullOrBlank() ||
+                    !overrideMergedArtist.isNullOrBlank()
+                )
+            if (!needsOverlay) {
+                return if (rawBase.title != null || itemMeta == null) rawBase else itemMeta
+            }
+            val builder = (itemMeta ?: rawBase).buildUpon()
+            rawBase.title?.let { if (overrideLyricTitle.isNullOrBlank()) builder.setTitle(it) }
+            rawBase.artist?.let { if (overrideMergedArtist.isNullOrBlank()) builder.setArtist(it) }
+            overrideArtworkBytes?.let { bytes ->
+                builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            }
+            overrideLyricTitle?.let { lyric ->
+                builder.setTitle(lyric)
+            }
+            overrideMergedArtist?.let { merged ->
+                builder.setArtist(merged)
+            }
+            return builder.build()
+        }
+
+        override fun getCurrentMediaItem(): MediaItem? {
+            val item = super.getCurrentMediaItem() ?: return null
+            if (item.mediaId != overrideTrackId) return item
+            if (overrideArtworkBytes == null && overrideLyricTitle.isNullOrBlank() && overrideMergedArtist.isNullOrBlank()) {
+                return item
+            }
+            return item.buildUpon().setMediaMetadata(mediaMetadata).build()
+        }
+    }
 
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -140,6 +264,8 @@ class AuralisPlaybackService : MediaSessionService() {
 
         deckA = buildDeckPlayer("DeckA")
         deckB = buildDeckPlayer("DeckB")
+        sessionWrapperA = SessionMetadataPlayer(deckA)
+        sessionWrapperB = SessionMetadataPlayer(deckB)
 
         if (sharedAudioSessionId != C.AUDIO_SESSION_ID_UNSET && sharedAudioSessionId > 0) {
             runCatching { AcousticDspEngine.attachToSession(sharedAudioSessionId) }
@@ -155,11 +281,39 @@ class AuralisPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, deckA)
+        mediaSession = MediaSession.Builder(this, sessionWrapperA)
             .setSessionActivity(pendingIntent)
             .build()
 
         DualDeckServiceBridge.attach(this)
+    }
+
+    private fun activeSessionWrapper(): SessionMetadataPlayer {
+        return if (activeDeckIndex == 0) sessionWrapperA else sessionWrapperB
+    }
+
+    @OptIn(UnstableApi::class)
+    fun updateActiveTrackArtwork(trackId: String, bytes: ByteArray?) {
+        val runUpdate = Runnable {
+            activeSessionWrapper().setTrackArtwork(trackId, bytes)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runUpdate.run()
+        } else {
+            mainHandler.post(runUpdate)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun updateActiveMediaLyricOverride(trackId: String, lyricTitle: String?, mergedArtist: String?) {
+        val runUpdate = Runnable {
+            activeSessionWrapper().setLyricOverride(trackId, lyricTitle, mergedArtist)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runUpdate.run()
+        } else {
+            mainHandler.post(runUpdate)
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -412,10 +566,18 @@ class AuralisPlaybackService : MediaSessionService() {
      * Atomically promotes [pair.incomingDeck] to be the primary active deck and binds [MediaSession]
      * to it while [pair.outgoingDeck] continues playing uninterrupted as [fadingOutDeck].
      */
+    @OptIn(UnstableApi::class)
     fun commitDualDeckSwap(pair: DualDeckCrossfadePair) {
         fadingOutDeck = pair.outgoingDeck
         activeDeckIndex = if (pair.incomingDeck === deckA) 0 else 1
-        mediaSession?.setPlayer(pair.incomingDeck)
+        val wrapper = activeSessionWrapper()
+        pair.incomingDeck.currentMediaItem?.mediaId?.let { tid ->
+            val cached = ArtworkBytesCache.getCached(tid)
+            if (cached != null) {
+                wrapper.setTrackArtwork(tid, cached)
+            }
+        }
+        mediaSession?.setPlayer(wrapper)
         val sid = pair.incomingDeck.audioSessionId
         if (sid != C.AUDIO_SESSION_ID_UNSET && sid > 0) {
             runCatching { AcousticDspEngine.attachToSession(sid) }

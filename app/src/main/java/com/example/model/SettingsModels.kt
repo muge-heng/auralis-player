@@ -294,7 +294,8 @@ data class LyricSettings(
     val activeOnlineSource: LyricSource = LyricSource.ALL,
     val enableLyricBlur: Boolean = true,
     val enableImmersiveLyrics: Boolean = false,
-    val enableElasticLyricWave: Boolean = false
+    val enableElasticLyricWave: Boolean = false,
+    val enableSystemMediaLyrics: Boolean = false
 ) {
     val fontWeightLabel: String
         get() = when {
@@ -667,6 +668,7 @@ data class UiCustomizationConfig(
     val showNpScrubberTime: Boolean = true,
     val showMiniPlayerQualityBadge: Boolean = true,
     val showLibraryFormatChips: Boolean = true,
+    val showSettingsEqCard: Boolean = true,
     val coverTapAction: CoverTapAction = CoverTapAction.FLIP_INFO
 ) {
     val effectiveShowNpTopAi: Boolean
@@ -717,6 +719,7 @@ data class UiCustomizationConfig(
             showNpScrubberTime = true,
             showMiniPlayerQualityBadge = false,
             showLibraryFormatChips = false,
+            showSettingsEqCard = false,
             coverTapAction = CoverTapAction.OPEN_LYRICS
         )
 
@@ -739,6 +742,7 @@ data class UiCustomizationConfig(
             showNpScrubberTime = true,
             showMiniPlayerQualityBadge = true,
             showLibraryFormatChips = true,
+            showSettingsEqCard = true,
             coverTapAction = CoverTapAction.FLIP_INFO
         )
 

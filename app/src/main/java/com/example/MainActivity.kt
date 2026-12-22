@@ -988,6 +988,7 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                             onCheckForUpdates = viewModel::checkForAppUpdates,
                             onSelectUpdateChannel = viewModel::selectUpdateDownloadChannel,
                             onDownloadUpdate = viewModel::downloadAppUpdate,
+                            onCancelUpdateDownload = viewModel::cancelAppUpdateDownload,
                             onInstallUpdate = viewModel::installDownloadedUpdate,
                             onOpenExternalUrl = viewModel::openExternalUrlInBrowser,
                             contentBottomPadding = scrollableTabBottomPadding,

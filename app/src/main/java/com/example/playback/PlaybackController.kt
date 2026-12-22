@@ -73,30 +73,110 @@ data class LyricBridgePlan(
 )
 
 private val LYRIC_CREDIT_PREFIX_REGEX = Regex(
-    """^(作词|词|作曲|曲|编曲|制作人?|监制|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|钢琴|键盘|配唱|人声|出品|发行|策划|统筹|版权|原唱|演唱|歌手|词曲|词/曲|作词/作曲|混音/母带|录音室|混音室|母带室|OP|SP|Lyricist|Lyrics|Composer|Arranger|Producer|Mixed|Mastering|Recorded|Vocal|Music|By)\s*[:：\-—/]""",
+    """^(?:[\[【(（]\s*)?(?:(?:作词|词|作曲|曲|编曲|制作人?|联合制作|监制|总策划|策划|企划|统筹|执行|混音师?|分轨混音|母带师?|母带后期|母带工程|录音师?|录音室|混音室|母带室|和声编写|和声|合音|伴唱|配唱制作人?|配唱|人声编辑|音频编辑|修音|调音|调教|吉他|电吉他|木吉他|贝斯|鼓手?|架子鼓|打击乐|弦乐编写|弦乐|大提琴|小提琴|中提琴|钢琴|键盘|合成器|笛子|箫|二胡|古筝|琵琶|唢呐|萨克斯|小号|长号|乐器|管弦乐|合唱|童声|出品方?|出品人?|发行方?|联合发行|版权方?|版权|词曲版权|原唱|翻唱|演唱|主唱|特邀|歌手|词曲|词/曲|作词/作曲|曲/编|词/曲/编|封面设计|封面|视觉设计|视觉|美工|题字|文案|鸣谢|感谢|特别鸣谢|宣传|推广|宣发|总监|艺术总监|音乐总监|制作团队|制作公司|工作室|曲绘|后期)(?:\s*[\(（][^\)）]{1,12}[\)）])?\s*(?:[\]】)）]?\s*[:：/\-—、]|[\]】)）]\s+\S|(?=\s+\S))|(?:Lyricist|Lyrics|Written\s+by|Composed\s+by|Composer|Arranged\s+by|Arranger|Produced\s+by|Producer|Co-Producer|Mixed\s+by|Mixing|Mix\s+Engineer|Mastered\s+by|Mastering|Recorded\s+by|Recording|Engineered\s+by|Engineer|Vocalist|Performed\s+by|Published\s+by|Copyright|ISRC|OP|SP)\s*(?:[\]】)）]?\s*[:：/\-—]|[\]】)）]\s+\S|(?<=by)\s+\S))""",
     RegexOption.IGNORE_CASE
 )
 
 private val LYRIC_NON_VOCAL_BANNER_REGEX = Regex(
-    """^(纯音乐|无歌词|此歌曲为没有填词的纯音乐|Instrumental|TME享有|腾讯音乐人|网易云音乐)""",
+    """(?:^|[【\[(\s])(?:纯音乐|无歌词|此歌曲为没有填词的纯音乐|没有填词|Instrumental|TME享有|腾讯音乐|网易云音乐|酷狗音乐|未经许可|未经授权|不得翻唱|版权所有|版权归属|保留所有权利|All\s+Rights\s+Reserved|STUDIO\s*出品|工作室出品)|^(?:主题曲|片头曲|片尾曲|插曲|推广曲|END|—\s*END\s*—|-\s*END\s*-)$|^[©℗]""",
     RegexOption.IGNORE_CASE
 )
 
-private val LYRIC_TITLE_DASH_ARTIST_REGEX = Regex("""^.{1,40}\s*[-—–]\s*.{1,40}$""")
+private val LYRIC_GENERIC_KEY_VALUE_REGEX = Regex(
+    """^[\[【(（]?([^\s:：。！？!?,，]{1,14}(?:\s+[^\s:：。！？!?,，]{1,10})?)[\]】)）]?\s*[:：]\s*\S.+$"""
+)
+
+private val LYRIC_TITLE_DASH_ARTIST_REGEX = Regex("""^.{1,42}\s*[-—–/]\s*.{1,42}$""")
+
+private val LYRIC_SENTENCE_PUNCT_REGEX = Regex("""[。！？!?,，;；…]""")
+
+private fun cleanCreditCandidateText(rawText: String): String {
+    return rawText
+        .trim()
+        .trim('-', '—', '–', '~', '·', '•', '\u266A', '\u266B', '\u2605', '\u2606', '*', ' ')
+}
+
+private fun normalizeCompactMeta(raw: String): String {
+    return raw.lowercase()
+        .replace(Regex("""[\s\-—–_《》〈〉「」『』【】\[\]()（）·•\u266A\u266B*~`'":：/\\,，。！？!?]"""), "")
+}
+
+private fun matchesTrackTitleOrArtistHeader(
+    cleaned: String,
+    trackTitle: String,
+    trackArtist: String
+): Boolean {
+    if (cleaned.isBlank()) return false
+    val normLine = normalizeCompactMeta(cleaned)
+    if (normLine.isBlank()) return false
+    val normTitle = normalizeCompactMeta(trackTitle)
+    val normArtist = normalizeCompactMeta(trackArtist)
+    if (normTitle.length >= 2 && normLine == normTitle) return true
+    if (normArtist.length >= 2 && normLine == normArtist) return true
+    if (normTitle.length >= 2 && normArtist.length >= 2 &&
+        normLine.contains(normTitle) && normLine.contains(normArtist) &&
+        normLine.length <= normTitle.length + normArtist.length + 12
+    ) {
+        return true
+    }
+    return false
+}
 
 /**
- * Identifies metadata/credit/banner lines (e.g. "作词：xxx", "Title - Artist", "纯音乐")
- * so Lyric Bridge mode accurately detects the true first and last sung vocal phrases.
+ * Identifies metadata/credit/banner lines (e.g. "作词：xxx", "词曲 周杰伦", "【制作人】xxx",
+ * "Title - Artist", "纯音乐", copyright/outro tags) so Lyric Bridge mode accurately detects
+ * the true first and last sung vocal phrases.
  */
 fun isLyricCreditOrMetadataLine(rawText: String, lineIndex: Int, startMs: Long): Boolean {
-    val cleaned = rawText
-        .trim()
-        .trim('-', '—', '–', '~', '·', '•', '♪', '♫', '*', ' ')
+    return classifyLyricMetadataLine(
+        rawText = rawText,
+        lineIndex = lineIndex,
+        totalLines = lineIndex + 100,
+        startMs = startMs,
+        trackDurationMs = Long.MAX_VALUE,
+        trackTitle = "",
+        trackArtist = ""
+    )
+}
+
+private fun classifyLyricMetadataLine(
+    rawText: String,
+    lineIndex: Int,
+    totalLines: Int,
+    startMs: Long,
+    trackDurationMs: Long,
+    trackTitle: String,
+    trackArtist: String
+): Boolean {
+    val cleaned = cleanCreditCandidateText(rawText)
     if (cleaned.isBlank()) return true
-    if (LYRIC_CREDIT_PREFIX_REGEX.containsMatchIn(cleaned)) return true
     if (LYRIC_NON_VOCAL_BANNER_REGEX.containsMatchIn(cleaned)) return true
-    if (lineIndex <= 1 && startMs <= 4_000L && LYRIC_TITLE_DASH_ARTIST_REGEX.matches(cleaned)) {
+
+    val inOpeningWindow = lineIndex <= 15 || startMs <= minOf(45_000L, (trackDurationMs * 0.35f).toLong().coerceAtLeast(15_000L))
+    val inClosingWindow = (totalLines - lineIndex) <= 6 || (trackDurationMs in 15_000L until Long.MAX_VALUE && startMs >= (trackDurationMs * 0.85f).toLong())
+
+    if (LYRIC_CREDIT_PREFIX_REGEX.containsMatchIn(cleaned)) {
+        // Explicit credit keywords can safely trigger in header/outro or when accompanied by colon/bracket/slash
+        if (inOpeningWindow || inClosingWindow || cleaned.contains(':') || cleaned.contains('：')) {
+            return true
+        }
+    }
+
+    if ((inOpeningWindow || inClosingWindow) &&
+        cleaned.length <= 48 &&
+        !LYRIC_SENTENCE_PUNCT_REGEX.containsMatchIn(cleaned) &&
+        LYRIC_GENERIC_KEY_VALUE_REGEX.matches(cleaned)
+    ) {
         return true
+    }
+
+    if (inOpeningWindow && lineIndex <= 8 && startMs <= 16_000L) {
+        if (LYRIC_TITLE_DASH_ARTIST_REGEX.matches(cleaned) && !LYRIC_SENTENCE_PUNCT_REGEX.containsMatchIn(cleaned)) {
+            return true
+        }
+        if (matchesTrackTitleOrArtistHeader(cleaned, trackTitle, trackArtist)) {
+            return true
+        }
     }
     return false
 }
@@ -105,13 +185,79 @@ fun isLyricCreditOrMetadataLine(rawText: String, lineIndex: Int, startMs: Long):
  * Extracts the true sung vocal boundaries [firstVocalStartMs, lastVocalEndMs] in song playback
  * coordinates (already accounting for [LyricDocument.globalOffsetMs]). Returns null if the track
  * does not have valid synced lyrics.
+ *
+ * Combines expanded multi-format credit recognition, track title/artist matching, structural
+ * opening credit-cluster lookahead, and outro credit trimming so Lyric Bridge never anchors on
+ * intro/outro production metadata lines.
  */
-fun extractVocalLyricWindow(doc: LyricDocument, trackDurationMs: Long): LyricVocalWindow? {
+fun extractVocalLyricWindow(
+    doc: LyricDocument,
+    trackDurationMs: Long,
+    trackTitle: String = "",
+    trackArtist: String = ""
+): LyricVocalWindow? {
     if (!doc.hasSyncedTimestamps || doc.lines.size < 2 || trackDurationMs < 15_000L) return null
 
-    val vocalLines = doc.lines.filterIndexed { index, line ->
-        !isLyricCreditOrMetadataLine(line.text, index, line.startMs)
+    val lines = doc.lines
+    val totalLines = lines.size
+    val explicitCredit = BooleanArray(totalLines) { i ->
+        classifyLyricMetadataLine(
+            rawText = lines[i].text,
+            lineIndex = i,
+            totalLines = totalLines,
+            startMs = lines[i].startMs,
+            trackDurationMs = trackDurationMs,
+            trackTitle = trackTitle,
+            trackArtist = trackArtist
+        )
     }
+
+    // 1. Find true vocal onset index using structural intro-cluster & instrumental-gap signals
+    var vocalStartIdx = 0
+    var skippedCreditBlock = false
+    val maxStartScan = minOf(totalLines - 2, 18)
+    while (vocalStartIdx < maxStartScan) {
+        val line = lines[vocalStartIdx]
+        val cleaned = cleanCreditCandidateText(line.text)
+        if (explicitCredit[vocalStartIdx]) {
+            if (cleaned.isNotBlank()) skippedCreditBlock = true
+            vocalStartIdx++
+            continue
+        }
+
+        // Lookahead heuristic for unmarked header/banner lines embedded before explicit credits or an intro pause
+        val withinOpeningHeader = vocalStartIdx < 10 && line.startMs <= 16_000L
+        if (!withinOpeningHeader) break
+
+        val hasFollowingExplicitCredit = (vocalStartIdx + 1..minOf(vocalStartIdx + 3, totalLines - 2))
+            .any { nextIdx ->
+                explicitCredit[nextIdx] && cleanCreditCandidateText(lines[nextIdx].text).isNotBlank()
+            }
+        val gapToNextMs = lines[vocalStartIdx + 1].startMs - line.startMs
+        val isShortNonSentenceHeader = cleaned.length <= 20 &&
+            !LYRIC_SENTENCE_PUNCT_REGEX.containsMatchIn(cleaned)
+        val precedesIntroInstrumentalGap = isShortNonSentenceHeader &&
+            gapToNextMs >= 3_500L &&
+            (skippedCreditBlock || vocalStartIdx == 0)
+
+        if (hasFollowingExplicitCredit || precedesIntroInstrumentalGap) {
+            skippedCreditBlock = true
+            vocalStartIdx++
+        } else {
+            break
+        }
+    }
+
+    // 2. Trim trailing outro credit / copyright / banner lines from the end
+    var vocalEndIdx = totalLines - 1
+    while (vocalEndIdx > vocalStartIdx && explicitCredit[vocalEndIdx]) {
+        vocalEndIdx--
+    }
+
+    // Filter out any remaining isolated credit lines inside the body (while keeping genuine vocals)
+    val vocalLines = (vocalStartIdx..vocalEndIdx)
+        .filter { idx -> !explicitCredit[idx] && cleanCreditCandidateText(lines[idx].text).isNotBlank() }
+        .map { idx -> lines[idx] }
     if (vocalLines.size < 2) return null
 
     val firstLine = vocalLines.first()
@@ -421,7 +567,12 @@ class PlaybackController(
                 val doc = runCatching { resolveTrackLyrics(track) }.getOrNull()
                 val dur = fallbackDurationMs.takeIf { it > 0L } ?: track.durationMs
                 vocalWindowCache[track.id] = if (doc != null) {
-                    extractVocalLyricWindow(doc, dur)
+                    extractVocalLyricWindow(
+                        doc = doc,
+                        trackDurationMs = dur,
+                        trackTitle = track.title,
+                        trackArtist = track.artist
+                    )
                 } else {
                     null
                 }
@@ -1089,13 +1240,15 @@ class PlaybackController(
             .setTitle(track.title)
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
-        val artUri = when {
-            !track.artworkPath.isNullOrBlank() -> Uri.fromFile(File(track.artworkPath))
-            !track.albumArtUri.isNullOrBlank() -> Uri.parse(track.albumArtUri)
-            else -> null
+        ArtworkBytesCache.getCached(track.id)?.let { bytes ->
+            metadataBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
-        if (artUri != null) {
-            metadataBuilder.setArtworkUri(artUri)
+        // Only attach content:// URIs here; private file:// cache paths are unreadable by SystemUI / ColorOS Fluid Cloud.
+        val publicContentArtUri = track.albumArtUri?.takeIf {
+            it.startsWith("content://", ignoreCase = true)
+        }?.let { Uri.parse(it) }
+        if (publicContentArtUri != null) {
+            metadataBuilder.setArtworkUri(publicContentArtUri)
         }
         return MediaItem.Builder()
             .setMediaId(track.id)

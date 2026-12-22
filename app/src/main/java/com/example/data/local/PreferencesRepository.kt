@@ -84,6 +84,7 @@ class PreferencesRepository(private val context: Context) {
         val LYRIC_ENABLE_BLUR = booleanPreferencesKey("lyric_enable_blur")
         val LYRIC_ENABLE_IMMERSIVE = booleanPreferencesKey("lyric_enable_immersive")
         val LYRIC_ENABLE_ELASTIC_WAVE = booleanPreferencesKey("lyric_enable_elastic_wave")
+        val LYRIC_ENABLE_SYSTEM_MEDIA = booleanPreferencesKey("lyric_enable_system_media")
 
         // Smart Audio Transitions
         val TRANSITION_MODE = stringPreferencesKey("audio_transition_mode")
@@ -201,7 +202,8 @@ class PreferencesRepository(private val context: Context) {
             activeOnlineSource = src,
             enableLyricBlur = prefs[Keys.LYRIC_ENABLE_BLUR] ?: true,
             enableImmersiveLyrics = prefs[Keys.LYRIC_ENABLE_IMMERSIVE] ?: false,
-            enableElasticLyricWave = prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] ?: false
+            enableElasticLyricWave = prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] ?: false,
+            enableSystemMediaLyrics = prefs[Keys.LYRIC_ENABLE_SYSTEM_MEDIA] ?: false
         )
     }
 
@@ -404,6 +406,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.LYRIC_ENABLE_BLUR] = settings.enableLyricBlur
             prefs[Keys.LYRIC_ENABLE_IMMERSIVE] = settings.enableImmersiveLyrics
             prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] = settings.enableElasticLyricWave
+            prefs[Keys.LYRIC_ENABLE_SYSTEM_MEDIA] = settings.enableSystemMediaLyrics
         }
     }
 
@@ -595,6 +598,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.LYRIC_ENABLE_BLUR] = snapshot.lyricSettings.enableLyricBlur
             prefs[Keys.LYRIC_ENABLE_IMMERSIVE] = snapshot.lyricSettings.enableImmersiveLyrics
             prefs[Keys.LYRIC_ENABLE_ELASTIC_WAVE] = snapshot.lyricSettings.enableElasticLyricWave
+            prefs[Keys.LYRIC_ENABLE_SYSTEM_MEDIA] = snapshot.lyricSettings.enableSystemMediaLyrics
 
             // Smart Audio Transition
             prefs[Keys.TRANSITION_MODE] = snapshot.audioTransition.mode.name
@@ -1177,6 +1181,7 @@ class PreferencesRepository(private val context: Context) {
                 .put("showNpScrubberTime", cfg.showNpScrubberTime)
                 .put("showMiniPlayerQualityBadge", cfg.showMiniPlayerQualityBadge)
                 .put("showLibraryFormatChips", cfg.showLibraryFormatChips)
+                .put("showSettingsEqCard", cfg.showSettingsEqCard)
                 .put("coverTapAction", cfg.coverTapAction.name)
                 .toString()
         }
@@ -1205,6 +1210,7 @@ class PreferencesRepository(private val context: Context) {
                     showNpScrubberTime = obj.optBoolean("showNpScrubberTime", d.showNpScrubberTime),
                     showMiniPlayerQualityBadge = obj.optBoolean("showMiniPlayerQualityBadge", d.showMiniPlayerQualityBadge),
                     showLibraryFormatChips = obj.optBoolean("showLibraryFormatChips", d.showLibraryFormatChips),
+                    showSettingsEqCard = obj.optBoolean("showSettingsEqCard", d.showSettingsEqCard),
                     coverTapAction = CoverTapAction.fromStored(obj.optString("coverTapAction", d.coverTapAction.name))
                 )
             }.getOrDefault(UiCustomizationConfig())

@@ -507,25 +507,26 @@ class ExampleUnitTest {
 
     @Test
     fun appVersionInfoTracksSemanticVersionAndPreReleaseOrigin() {
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
         assertEquals("0.9.0", com.example.model.AppVersionInfo.FIRST_PUBLIC_VERSION)
-        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 15)
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
-        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
-        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
-        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
-        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
-        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
-        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
-        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
-        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
-        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
-        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
-        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
-        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
-        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[14].version)
+        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 16)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
+        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
+        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
+        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
+        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
+        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
+        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
+        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
+        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
+        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
+        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
+        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
+        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
+        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[14].version)
+        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[15].version)
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_NOTE.contains("GitHub"))
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_MILESTONES.size >= 3)
     }
@@ -905,10 +906,10 @@ class ExampleUnitTest {
         assertEquals(2, com.example.ui.components.computeLiquidNavTargetIndex(250f, 400f, 4))
         assertEquals(3, com.example.ui.components.computeLiquidNavTargetIndex(450f, 400f, 4))
 
-        // Liquid Glass is the default nav bar & v1.1.0 is active
+        // Liquid Glass is the default nav bar & v1.1.1 is active
         assertEquals(com.example.model.NavBarStyle.FLOATING_GLASS, com.example.model.NavBarStyle.entries.first())
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
 
         // Light-mode deep amber-gold must be substantially darker (higher contrast on light canvas) than dark-mode ChampagneGold
         val darkGoldLum = com.example.ui.theme.ChampagneGold.red * 0.299f +
@@ -1710,7 +1711,7 @@ class ExampleUnitTest {
 
     @Test
     fun v110FontCatalogUiPresetsAndBackupRoundTripAreConsistent() {
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
         assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00, 0x00)))
         assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader("OTTO".toByteArray()))
         assertFalse(com.example.data.fonts.FontCatalog.isValidFontHeader("<!DO".toByteArray()))
@@ -1760,9 +1761,11 @@ class ExampleUnitTest {
                 ),
                 downloadChannel = com.example.model.FontDownloadChannel.GCORE
             ),
+            lyricSettings = LyricSettings(enableSystemMediaLyrics = true),
             uiCustomization = noAi.copy(
                 coverTapAction = com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE,
-                showNpSleepTimerPill = false
+                showNpSleepTimerPill = false,
+                showSettingsEqCard = false
             )
         )
         val encoded = com.example.data.local.SettingsBackupCodec.encode(snapshot)
@@ -1785,6 +1788,8 @@ class ExampleUnitTest {
         assertTrue(decoded.uiCustomization.hideAllAiFeatures)
         assertEquals(com.example.model.CoverTapAction.TOGGLE_PLAY_PAUSE, decoded.uiCustomization.coverTapAction)
         assertFalse(decoded.uiCustomization.showNpSleepTimerPill)
+        assertFalse(decoded.uiCustomization.showSettingsEqCard)
+        assertTrue(decoded.lyricSettings.enableSystemMediaLyrics)
     }
 
     @Test
@@ -1796,17 +1801,24 @@ class ExampleUnitTest {
 
         val rawUrl = "https://github.com/muge-heng/auralis-player/releases/download/v1.0.3/Auralis-v1.0.3.apk"
         assertEquals(
-            "https://gh-proxy.com/$rawUrl",
+            "https://gh-proxy.org/$rawUrl",
             com.example.data.update.AppUpdateManager.resolveDownloadUrl(
                 rawUrl,
-                com.example.data.update.UpdateDownloadChannel.GH_PROXY_ONE
+                com.example.data.update.UpdateDownloadChannel.GH_PROXY_ORG
             )
         )
         assertEquals(
-            "https://ghfast.top/$rawUrl",
+            "https://cdn.gh-proxy.com/$rawUrl",
             com.example.data.update.AppUpdateManager.resolveDownloadUrl(
                 rawUrl,
-                com.example.data.update.UpdateDownloadChannel.GH_PROXY_TWO
+                com.example.data.update.UpdateDownloadChannel.GH_PROXY_CDN
+            )
+        )
+        assertEquals(
+            "https://hk.gh-proxy.com/$rawUrl",
+            com.example.data.update.AppUpdateManager.resolveDownloadUrl(
+                rawUrl,
+                com.example.data.update.UpdateDownloadChannel.GH_PROXY_HK
             )
         )
         assertEquals(
@@ -1843,6 +1855,112 @@ class ExampleUnitTest {
         assertTrue(parsed.bodyMarkdown.contains("新增检查更新功能"))
         assertEquals("Auralis-v1.2.0.apk", parsed.apkAssetName)
         assertEquals(19500000L, parsed.apkSizeBytes)
+    }
+
+    @Test
+    fun v111SystemMediaLyricDisplayResolvesAfterIdleDelay() {
+        val track = Track(
+            id = "t1",
+            contentUri = "content://media/t1",
+            title = "荣耀",
+            artist = "余枫",
+            album = "荣耀",
+            durationMs = 238_000L,
+            sizeBytes = 10_000_000L,
+            folderPath = "Music",
+            fileName = "glory.flac",
+            mimeType = "audio/flac",
+            codecLabel = "FLAC"
+        )
+        val doc = LyricParser.parse(
+            rawInput = "[00:01.00]黑暗之中等待微光\n[00:05.00]此刻我们并肩奔跑",
+            sourceLabel = "test"
+        )
+
+        assertNull(
+            com.example.playback.resolveSystemMediaLyricDisplay(
+                enabled = false,
+                isPlaying = true,
+                track = track,
+                lyrics = doc,
+                positionMs = 3_500L,
+                continuousPlayElapsedMs = 5_000L
+            )
+        )
+        assertNull(
+            com.example.playback.resolveSystemMediaLyricDisplay(
+                enabled = true,
+                isPlaying = false,
+                track = track,
+                lyrics = doc,
+                positionMs = 3_500L,
+                continuousPlayElapsedMs = 5_000L
+            )
+        )
+        assertNull(
+            com.example.playback.resolveSystemMediaLyricDisplay(
+                enabled = true,
+                isPlaying = true,
+                track = track,
+                lyrics = doc,
+                positionMs = 2_500L,
+                continuousPlayElapsedMs = 2_900L
+            )
+        )
+        val line1 = com.example.playback.resolveSystemMediaLyricDisplay(
+            enabled = true,
+            isPlaying = true,
+            track = track,
+            lyrics = doc,
+            positionMs = 3_200L,
+            continuousPlayElapsedMs = 3_100L
+        )
+        assertNotNull(line1)
+        assertEquals("黑暗之中等待微光", line1?.title)
+        assertEquals("荣耀 - 余枫", line1?.artist)
+
+        val line2 = com.example.playback.resolveSystemMediaLyricDisplay(
+            enabled = true,
+            isPlaying = true,
+            track = track,
+            lyrics = doc,
+            positionMs = 5_400L,
+            continuousPlayElapsedMs = 5_400L
+        )
+        assertEquals("此刻我们并肩奔跑", line2?.title)
+        assertEquals("荣耀 - 余枫", line2?.artist)
+    }
+
+    @Test
+    fun v111LyricBridgeFiltersDiverseIntroAndOutroCredits() {
+        val trickyLrc = """
+            [00:00.00]荣耀（Live 版）
+            [00:00.50]荣耀 - 余枫
+            [00:01.00]词曲 周杰伦
+            [00:01.50]编曲 郑楠
+            [00:02.00]【制作人】张亚东
+            [00:02.40]大提琴独奏：李四
+            [00:02.90]Mixed by John Doe
+            [00:03.40]吉他 老王
+            [00:03.80]星光工作室出品
+            [00:19.20]当微风吹过安静的夜晚
+            [01:25.00]我们沿着星河的方向奔跑
+            [03:05.00]把所有星辰收进眼眸
+            [03:11.00]出品：星光唱片
+            [03:13.00]未经许可不得翻唱
+            [03:14.00]— END —
+        """.trimIndent()
+        val doc = LyricParser.parse(trickyLrc, sourceLabel = "LRC", enableSimulatedWordByWord = false)
+        val win = com.example.playback.extractVocalLyricWindow(
+            doc = doc,
+            trackDurationMs = 210_000L,
+            trackTitle = "荣耀",
+            trackArtist = "余枫"
+        )
+        assertNotNull(win)
+        assertEquals(19_200L, win!!.firstVocalStartMs)
+        // Last vocal line is at 03:05.00 (185_000ms); bounded by next line (03:11.00 = 191_000ms) -> 191_000ms
+        assertEquals(191_000L, win.lastVocalEndMs)
     }
 }
 

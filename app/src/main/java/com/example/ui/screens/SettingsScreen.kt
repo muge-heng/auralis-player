@@ -174,10 +174,11 @@ fun SettingsScreen(
     onConfirmImportSettingsBackup: (restoreApiKey: Boolean) -> Unit = {},
     onDismissImportSettingsBackup: () -> Unit = {},
     appUpdateState: AppUpdateState = AppUpdateState.Idle,
-    selectedUpdateChannel: UpdateDownloadChannel = UpdateDownloadChannel.GH_PROXY_ONE,
+    selectedUpdateChannel: UpdateDownloadChannel = UpdateDownloadChannel.GH_PROXY_ORG,
     onCheckForUpdates: () -> Unit = {},
     onSelectUpdateChannel: (UpdateDownloadChannel) -> Unit = {},
     onDownloadUpdate: (RemoteReleaseInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
     onInstallUpdate: (java.io.File) -> Unit = {},
     onOpenExternalUrl: (String) -> Unit = {},
     contentBottomPadding: Int,
@@ -431,6 +432,7 @@ fun SettingsScreen(
                 onCheckForUpdates = onCheckForUpdates,
                 onSelectChannel = onSelectUpdateChannel,
                 onDownloadUpdate = onDownloadUpdate,
+                onCancelDownload = onCancelUpdateDownload,
                 onInstallUpdate = onInstallUpdate,
                 onOpenExternalUrl = onOpenExternalUrl
             )
@@ -540,34 +542,38 @@ private fun SettingsHubContent(
         }
 
         // Quick Studio Doors: Hardware EQ & AI Studio
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickActionCard(
-                    title = "硬件均衡器",
-                    subtitle = "10 段频响 · 自定义预设",
-                    icon = Icons.Rounded.Equalizer,
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("settings_quick_eq")
-                )
-                if (!uiCustomization.hideAllAiFeatures) {
-                    QuickActionCard(
-                        title = "AI 声学对话",
-                        subtitle = if (aiConfig.activeProvider == AiProviderType.GEMINI) {
-                            "Google Gemini · 接口预留"
-                        } else {
-                            "${aiConfig.deepSeekModelId} · 思考 ${aiConfig.reasoningEffort.shortLabel}"
-                        },
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onOpenAiStudio,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_quick_ai")
-                    )
+        if (uiCustomization.showSettingsEqCard || !uiCustomization.hideAllAiFeatures) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (uiCustomization.showSettingsEqCard) {
+                        QuickActionCard(
+                            title = "硬件均衡器",
+                            subtitle = "10 段频响 · 自定义预设",
+                            icon = Icons.Rounded.Equalizer,
+                            onClick = onOpenEqualizer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_quick_eq")
+                        )
+                    }
+                    if (!uiCustomization.hideAllAiFeatures) {
+                        QuickActionCard(
+                            title = "AI 声学对话",
+                            subtitle = if (aiConfig.activeProvider == AiProviderType.GEMINI) {
+                                "Google Gemini · 接口预留"
+                            } else {
+                                "${aiConfig.deepSeekModelId} · 思考 ${aiConfig.reasoningEffort.shortLabel}"
+                            },
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onOpenAiStudio,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_quick_ai")
+                        )
+                    }
                 }
             }
         }
@@ -806,13 +812,14 @@ private fun SettingsHubContent(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                 )
                 val updateRowSummary = when (appUpdateState) {
-                    is AppUpdateState.Checking -> "正在连接 GitHub 获取最新发布与公告..."
-                    is AppUpdateState.UpdateAvailable -> "发现新版本 v${appUpdateState.latestRelease.versionName} · 点击查看公告并下载"
-                    is AppUpdateState.UpToDate -> "已是最新版本 (v${appUpdateState.currentVersion}) · 查看最新公告与镜像下载"
+                    is AppUpdateState.Checking -> "正在连接 GitHub 获取最新版本..."
+                    is AppUpdateState.UpdateAvailable -> "发现新版本 v${appUpdateState.latestRelease.versionName} · 点击查看并更新"
+                    is AppUpdateState.UpToDate -> "已是最新版本 (v${appUpdateState.currentVersion}) · 支持镜像下载"
                     is AppUpdateState.Downloading -> "正在下载更新 ${(appUpdateState.fraction * 100).toInt()}%"
+                    is AppUpdateState.DownloadFailed -> "下载失败，点击重试或切换加速镜像"
                     is AppUpdateState.ReadyToInstall -> "安装包已就绪 (v${appUpdateState.release.versionName}) · 点击安装"
-                    is AppUpdateState.Error -> "检查异常，点击重试或切换镜像渠道"
-                    AppUpdateState.Idle -> "当前 v${AppVersionInfo.CURRENT_VERSION} · 获取 GitHub 最新版本号、公告与加速下载"
+                    is AppUpdateState.Error -> "检查异常，点击重试或切换通道"
+                    AppUpdateState.Idle -> "当前 v${AppVersionInfo.CURRENT_VERSION} · 获取最新版本与加速镜像下载"
                 }
                 val updateRowBadge = when (appUpdateState) {
                     is AppUpdateState.UpdateAvailable -> "有新版本"
@@ -822,7 +829,7 @@ private fun SettingsHubContent(
                 SettingsCategoryRow(
                     icon = Icons.Rounded.SystemUpdate,
                     iconTint = EmeraldLossless,
-                    title = "检查更新与公告",
+                    title = "检查更新",
                     summary = updateRowSummary,
                     badge = updateRowBadge,
                     badgeColor = RubyAccent,
@@ -1242,6 +1249,7 @@ private fun AppUpdateSheetContent(
     onCheckForUpdates: () -> Unit,
     onSelectChannel: (UpdateDownloadChannel) -> Unit,
     onDownloadUpdate: (RemoteReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
     onInstallUpdate: (java.io.File) -> Unit,
     onOpenExternalUrl: (String) -> Unit
 ) {
@@ -1262,7 +1270,7 @@ private fun AppUpdateSheetContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "检查更新与公告",
+                    text = "检查更新",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1378,23 +1386,28 @@ private fun AppUpdateSheetContent(
             is AppUpdateState.UpToDate,
             is AppUpdateState.UpdateAvailable,
             is AppUpdateState.Downloading,
+            is AppUpdateState.DownloadFailed,
             is AppUpdateState.ReadyToInstall -> {
                 val release = when (state) {
                     is AppUpdateState.UpToDate -> state.latestRelease
                     is AppUpdateState.UpdateAvailable -> state.latestRelease
                     is AppUpdateState.Downloading -> state.release
+                    is AppUpdateState.DownloadFailed -> state.release
                     is AppUpdateState.ReadyToInstall -> state.release
-                    else -> error("unreachable")
                 }
                 val isNewVersion = state is AppUpdateState.UpdateAvailable
+                val isErrorState = state is AppUpdateState.DownloadFailed
                 val statusLabel = when (state) {
                     is AppUpdateState.UpdateAvailable -> "发现新版本 v${release.versionName}"
                     is AppUpdateState.UpToDate -> "当前已是最新 (远端最新 v${release.versionName})"
                     is AppUpdateState.Downloading -> "正在下载 v${release.versionName}"
+                    is AppUpdateState.DownloadFailed -> "下载失败 v${release.versionName}"
                     is AppUpdateState.ReadyToInstall -> "安装包已准备就绪 v${release.versionName}"
-                    else -> ""
                 }
-                val statusAccent = if (isNewVersion) RubyAccent else EmeraldLossless
+                val statusAccent = when {
+                    isNewVersion || isErrorState -> RubyAccent
+                    else -> EmeraldLossless
+                }
 
                 Column(
                     modifier = Modifier
@@ -1578,11 +1591,85 @@ private fun AppUpdateSheetContent(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             val totalLabel = if (state.totalBytes > 0L) FontCatalog.formatByteSize(state.totalBytes) else "未知大小"
-                            Text(
-                                text = "${(state.fraction * 100).toInt()}% · ${FontCatalog.formatByteSize(state.downloadedBytes)} / $totalLabel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            val speedLabel = if (state.speedBytesPerSec > 0L) {
+                                " · ${FontCatalog.formatByteSize(state.speedBytesPerSec)}/s"
+                            } else {
+                                ""
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${(state.fraction * 100).toInt()}% · ${FontCatalog.formatByteSize(state.downloadedBytes)} / $totalLabel$speedLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = onCancelDownload) {
+                                    Text("取消下载", color = RubyAccent)
+                                }
+                            }
+                        }
+                    }
+
+                    is AppUpdateState.DownloadFailed -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(RubyAccent.copy(alpha = 0.09f))
+                                    .border(0.6.dp, RubyAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = RubyAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { onDownloadUpdate(release) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = RubyAccent),
+                                    modifier = Modifier.weight(1.4f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        if (selectedChannel == UpdateDownloadChannel.EXTERNAL_BROWSER) "浏览器打开"
+                                        else "重试下载"
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onOpenExternalUrl(release.htmlUrl) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("发布页")
+                                }
+                            }
                         }
                     }
 

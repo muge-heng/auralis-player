@@ -1406,6 +1406,27 @@ internal fun LyricsSettingsSubPage(
                         modifier = Modifier.testTag("settings_lyric_immersive_switch")
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("通知栏 / 流体云实时歌词", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "播放静置 3 秒后，媒体控制歌名行同步滚动当前歌词，歌手行合并显示「歌名 - 歌手」（通用协议，全品牌可用）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = lyricSettings.enableSystemMediaLyrics,
+                        onCheckedChange = {
+                            onUpdateLyricSettings(lyricSettings.copy(enableSystemMediaLyrics = it))
+                        },
+                        modifier = Modifier.testTag("settings_lyric_system_media_switch")
+                    )
+                }
             }
         }
     }
