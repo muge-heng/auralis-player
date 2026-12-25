@@ -507,26 +507,27 @@ class ExampleUnitTest {
 
     @Test
     fun appVersionInfoTracksSemanticVersionAndPreReleaseOrigin() {
-        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
+        assertEquals("1.1.2", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.PREVIOUS_VERSION)
         assertEquals("0.9.0", com.example.model.AppVersionInfo.FIRST_PUBLIC_VERSION)
-        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 16)
-        assertEquals("1.1.1", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
-        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
-        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
-        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
-        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
-        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
-        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
-        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
-        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
-        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
-        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
-        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
-        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
-        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
-        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[14].version)
-        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[15].version)
+        assertTrue(com.example.model.AppVersionInfo.RELEASE_NOTES.size >= 17)
+        assertEquals("1.1.2", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.1.1", com.example.model.AppVersionInfo.RELEASE_NOTES[1].version)
+        assertEquals("1.1.0", com.example.model.AppVersionInfo.RELEASE_NOTES[2].version)
+        assertEquals("1.0.3", com.example.model.AppVersionInfo.RELEASE_NOTES[3].version)
+        assertEquals("1.0.2", com.example.model.AppVersionInfo.RELEASE_NOTES[4].version)
+        assertEquals("1.0.1", com.example.model.AppVersionInfo.RELEASE_NOTES[5].version)
+        assertEquals("1.0.0", com.example.model.AppVersionInfo.RELEASE_NOTES[6].version)
+        assertEquals("0.9.9", com.example.model.AppVersionInfo.RELEASE_NOTES[7].version)
+        assertEquals("0.9.8", com.example.model.AppVersionInfo.RELEASE_NOTES[8].version)
+        assertEquals("0.9.7", com.example.model.AppVersionInfo.RELEASE_NOTES[9].version)
+        assertEquals("0.9.6", com.example.model.AppVersionInfo.RELEASE_NOTES[10].version)
+        assertEquals("0.9.5", com.example.model.AppVersionInfo.RELEASE_NOTES[11].version)
+        assertEquals("0.9.4", com.example.model.AppVersionInfo.RELEASE_NOTES[12].version)
+        assertEquals("0.9.3", com.example.model.AppVersionInfo.RELEASE_NOTES[13].version)
+        assertEquals("0.9.2", com.example.model.AppVersionInfo.RELEASE_NOTES[14].version)
+        assertEquals("0.9.1", com.example.model.AppVersionInfo.RELEASE_NOTES[15].version)
+        assertEquals("0.9.0", com.example.model.AppVersionInfo.RELEASE_NOTES[16].version)
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_NOTE.contains("GitHub"))
         assertTrue(com.example.model.AppVersionInfo.PRE_RELEASE_MILESTONES.size >= 3)
     }
@@ -906,10 +907,10 @@ class ExampleUnitTest {
         assertEquals(2, com.example.ui.components.computeLiquidNavTargetIndex(250f, 400f, 4))
         assertEquals(3, com.example.ui.components.computeLiquidNavTargetIndex(450f, 400f, 4))
 
-        // Liquid Glass is the default nav bar & v1.1.1 is active
+        // Liquid Glass is the default nav bar & v1.1.2 is active
         assertEquals(com.example.model.NavBarStyle.FLOATING_GLASS, com.example.model.NavBarStyle.entries.first())
-        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
-        assertEquals("1.1.1", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
+        assertEquals("1.1.2", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.2", com.example.model.AppVersionInfo.RELEASE_NOTES.first().version)
 
         // Light-mode deep amber-gold must be substantially darker (higher contrast on light canvas) than dark-mode ChampagneGold
         val darkGoldLum = com.example.ui.theme.ChampagneGold.red * 0.299f +
@@ -1711,7 +1712,7 @@ class ExampleUnitTest {
 
     @Test
     fun v110FontCatalogUiPresetsAndBackupRoundTripAreConsistent() {
-        assertEquals("1.1.1", com.example.model.AppVersionInfo.CURRENT_VERSION)
+        assertEquals("1.1.2", com.example.model.AppVersionInfo.CURRENT_VERSION)
         assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00, 0x00)))
         assertTrue(com.example.data.fonts.FontCatalog.isValidFontHeader("OTTO".toByteArray()))
         assertFalse(com.example.data.fonts.FontCatalog.isValidFontHeader("<!DO".toByteArray()))
@@ -1728,10 +1729,19 @@ class ExampleUnitTest {
         )
 
         val lxgw = com.example.data.fonts.FontCatalog.DOWNLOADABLE_FONTS.first { it.id == "lxgw_wenkai" }
-        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.JSDELIVR).contains("cdn.jsdelivr.net"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GH_PROXY_ORG).startsWith("https://gh-proxy.org/https://raw.githubusercontent.com/"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GH_PROXY_CDN).startsWith("https://cdn.gh-proxy.com/https://raw.githubusercontent.com/"))
+        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GH_PROXY_HK).startsWith("https://hk.gh-proxy.com/https://raw.githubusercontent.com/"))
         assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.FASTLY).contains("fastly.jsdelivr.net"))
-        assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GCORE).contains("gcore.jsdelivr.net"))
         assertTrue(lxgw.resolveUrl(com.example.model.FontDownloadChannel.GITHUB_RAW).contains("raw.githubusercontent.com"))
+        assertEquals(
+            com.example.model.FontDownloadChannel.GH_PROXY_ORG,
+            com.example.model.FontDownloadChannel.fromStored("GCORE")
+        )
+        assertEquals(
+            com.example.model.FontDownloadChannel.GH_PROXY_ORG,
+            com.example.model.FontDownloadChannel.fromStored("JSDELIVR")
+        )
 
         val noAi = com.example.model.UiCustomizationConfig.presetNoAi()
         assertTrue(noAi.hideAllAiFeatures)
@@ -1759,7 +1769,7 @@ class ExampleUnitTest {
                     fontId = "system",
                     displayName = "系统默认字体"
                 ),
-                downloadChannel = com.example.model.FontDownloadChannel.GCORE
+                downloadChannel = com.example.model.FontDownloadChannel.GH_PROXY_HK
             ),
             lyricSettings = LyricSettings(enableSystemMediaLyrics = true),
             uiCustomization = noAi.copy(
@@ -1774,8 +1784,8 @@ class ExampleUnitTest {
         assertFalse(decoded.fontConfig.lyricFollowsAppFont)
         assertEquals("serif", decoded.fontConfig.lyricFont.fontId)
         assertEquals("system", decoded.fontConfig.offlineFallbackFont.fontId)
-        assertEquals(com.example.model.FontDownloadChannel.GCORE, decoded.fontConfig.downloadChannel)
-        assertEquals(com.example.model.FontDownloadChannel.FASTLY, com.example.model.FontConfig().downloadChannel)
+        assertEquals(com.example.model.FontDownloadChannel.GH_PROXY_HK, decoded.fontConfig.downloadChannel)
+        assertEquals(com.example.model.FontDownloadChannel.GH_PROXY_ORG, com.example.model.FontConfig().downloadChannel)
         assertEquals(
             0f,
             com.example.ui.components.resolveOpticalBoldStrokePx(400, 72f, isStaticFont = true),
@@ -1961,6 +1971,40 @@ class ExampleUnitTest {
         assertEquals(19_200L, win!!.firstVocalStartMs)
         // Last vocal line is at 03:05.00 (185_000ms); bounded by next line (03:11.00 = 191_000ms) -> 191_000ms
         assertEquals(191_000L, win.lastVocalEndMs)
+    }
+
+    @Test
+    fun v112LyricAnchorFractionWebHtmlMarkdownAndExpandedAssetsWork() {
+        assertEquals(0.15f, com.example.ui.components.resolveLyricFocalAnchorFraction(false), 0.001f)
+        assertEquals(0.15f, com.example.ui.components.resolveLyricFocalAnchorFraction(true), 0.001f)
+
+        val releaseHtml = """
+            <div class="markdown-body my-3">
+              <h2>Auralis v1.1.2 (Build 6)</h2>
+              <p>更新概览</p>
+              <ul>
+                <li><strong>核心特性</strong>：支持 <code>HTTP/1.1</code> 与 <a href="https://example.com">详情链接</a>。</li>
+              </ul>
+            </div></div>
+        """.trimIndent()
+        val md = com.example.data.update.AppUpdateManager.convertGitHubReleaseHtmlToMarkdown(releaseHtml)
+        assertTrue(md.contains("## Auralis v1.1.2 (Build 6)"))
+        assertTrue(md.contains("- **核心特性**：支持 `HTTP/1.1` 与 [详情链接](https://example.com)。"))
+
+        val expandedHtml = """
+            <li class="Box-row">
+              <a href="/muge-heng/auralis-player/releases/download/v1.1.2/Auralis-v1.1.2.apk">Auralis-v1.1.2.apk</a>
+              <span>18.8 MB</span>
+            </li>
+        """.trimIndent()
+        val asset = com.example.data.update.AppUpdateManager.parseExpandedAssetsHtml(expandedHtml)
+        assertNotNull(asset)
+        assertEquals("Auralis-v1.1.2.apk", asset!!.name)
+        assertEquals(
+            "https://github.com/muge-heng/auralis-player/releases/download/v1.1.2/Auralis-v1.1.2.apk",
+            asset.downloadUrl
+        )
+        assertTrue(asset.sizeBytes in 19_000_000L..20_500_000L)
     }
 }
 

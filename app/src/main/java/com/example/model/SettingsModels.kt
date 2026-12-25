@@ -559,15 +559,16 @@ enum class FontDownloadChannel(
     val label: String,
     val subtitle: String
 ) {
-    FASTLY("Fastly 镜像", "高速稳定并支持精确进度（默认推荐）"),
-    GITHUB_RAW("GitHub Raw", "官方源码直连，支持精确进度"),
-    JSDELIVR("jsDelivr CDN", "全球节点（部分资源无精确总大小）"),
-    GCORE("GCore 镜像", "亚太备用镜像（失败将自动回退其他线路）");
+    GH_PROXY_ORG("高速镜像 1 (gh-proxy.org)", "国内高速加速下载，支持精确进度（默认推荐）"),
+    GH_PROXY_CDN("高速镜像 2 (cdn.gh-proxy.com)", "CDN 加速节点，支持精确进度"),
+    GH_PROXY_HK("香港镜像 3 (hk.gh-proxy.com)", "香港中转节点，支持精确进度"),
+    FASTLY("Fastly 镜像", "全球 CDN 备用线路"),
+    GITHUB_RAW("GitHub Raw", "官方源码直连备用");
 
     companion object {
         fun fromStored(raw: String?): FontDownloadChannel {
-            if (raw.isNullOrBlank()) return FASTLY
-            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: FASTLY
+            if (raw.isNullOrBlank()) return GH_PROXY_ORG
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GH_PROXY_ORG
         }
     }
 }
@@ -609,7 +610,7 @@ data class FontConfig(
     val lyricFollowsAppFont: Boolean = true,
     val lyricFont: FontSelection = FontSelection(),
     val offlineFallbackFont: FontSelection = FontSelection(),
-    val downloadChannel: FontDownloadChannel = FontDownloadChannel.FASTLY,
+    val downloadChannel: FontDownloadChannel = FontDownloadChannel.GH_PROXY_ORG,
     val importedFonts: List<ImportedFontRecord> = emptyList()
 ) {
     val effectiveLyricFont: FontSelection

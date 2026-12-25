@@ -17,10 +17,10 @@ data class PreReleaseMilestone(
  */
 object AppVersionInfo {
     const val APP_DISPLAY_NAME = "Auralis"
-    const val CURRENT_VERSION = "1.1.1"
-    const val PREVIOUS_VERSION = "1.1.0"
+    const val CURRENT_VERSION = "1.1.2"
+    const val PREVIOUS_VERSION = "1.1.1"
     const val FIRST_PUBLIC_VERSION = "0.9.0"
-    const val APK_COMPAT_LABEL = "安装包版本 1.1.1 (Build 5)"
+    const val APK_COMPAT_LABEL = "安装包版本 1.1.2 (Build 6)"
 
     const val PRE_RELEASE_NOTE =
         "v0.9.0 是第一个在 GitHub 公开维护的版本。在此之前的早期开发阶段未单独切分版本号，应用历经了以下核心演进路径："
@@ -46,8 +46,20 @@ object AppVersionInfo {
 
     val RELEASE_NOTES: List<AppReleaseNote> = listOf(
         AppReleaseNote(
-            version = "1.1.1",
+            version = "1.1.2",
             tag = "当前版本",
+            title = "交互式首次开屏引导 · 歌词焦点双模式上移 · 无限流网页首选检查更新 · 字体高速镜像",
+            highlights = listOf(
+                "重构并美化首次开屏引导：将纯宣传卡片精简为可实时交互的配置流，首屏即可直接选择界面预设（完整旗舰含 AI / 无 AI 纯净 / 发烧声学 / 极简播放）、深浅主题画布、过渡方式、通知栏实时歌词、普通音频分区及封面点击交互。",
+                "优化歌词舞台焦点行垂直坐标（Y 轴）排版：普通模式下焦点行上移 1 格（anchor 0.25 -> 0.15），沉浸模式下同步上移 2 格（anchor 0.30 -> 0.15），顶部视觉阅读区对齐且不遮挡上一行预览。",
+                "升级「检查更新」为无限流网页首选策略：优先直连发布页与 expanded_assets 并使用轻量级 HTML -> Markdown 还原完整更新公告与精确 APK 体积，强制 HTTP/1.1 消除国内 5G 下的 SETTINGS frame 断流报错，异常时自动无缝回退 gh-proxy.org 代理与 REST API。",
+                "升级开源字体下载渠道：移除失效及偏慢的 GCore 与 jsDelivr 线路，全面接入 gh-proxy.org（默认推荐）、cdn.gh-proxy.com 与 hk.gh-proxy.com 高速镜像（保留 Fastly 与 GitHub Raw 备用），旧配置自动平滑迁移。",
+                "同步更新 Android 安装包版本号至 versionName 1.1.2（versionCode 6）。"
+            )
+        ),
+        AppReleaseNote(
+            version = "1.1.1",
+            tag = "历史版本",
             title = "流体云封面同步修复 · 跨品牌通知栏实时歌词 · 人声接唱智能滤词 · 检查更新下载体验重构",
             highlights = listOf(
                 "修复系统媒体控制 / 流体云无法自动识别专辑封面的问题：在 MediaSession 元数据中直接嵌入经 LRU 压缩的 JPEG 封面字节流并剔除系统不可读的私有 file:// 路径，首帧即同步系统通知栏与胶囊封面。",

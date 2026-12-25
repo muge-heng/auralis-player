@@ -186,6 +186,13 @@ fun resolveLyricWavePhysics(
 }
 
 /**
+ * Returns the vertical viewport anchor fraction for the focal lyric line so both
+ * normal and immersive stages sit crisply in the upper reading sweet spot
+ * (1 row higher than 0.25 in normal mode, 2 rows higher than 0.30 in immersive mode).
+ */
+fun resolveLyricFocalAnchorFraction(isImmersive: Boolean): Float = 0.15f
+
+/**
  * Computes the unscaled horizontal width fraction for a lyric row anchored at TransformOrigin(0f, 0.5f)
  * so that scaling up to [maxActiveScale] (e.g., 1.08x in Elastic Wave mode) never overflows or clips
  * against the right viewport padding.
@@ -304,7 +311,7 @@ fun LyricStageView(
             if (focalIsMidInterlude) delay(60L)
             val layoutInfo = listState.layoutInfo
             val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-            val targetAnchorOffset = (viewportHeight * if (isImmersive) 0.30f else 0.25f).toInt()
+            val targetAnchorOffset = (viewportHeight * resolveLyricFocalAnchorFraction(isImmersive)).toInt()
             val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == focalListIndex }
 
             if (visibleItem != null) {
@@ -741,7 +748,7 @@ fun LyricStageView(
                         drawRect(
                             brush = Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.075f to Color.Black,
+                                0.055f to Color.Black,
                                 0.86f to Color.Black,
                                 1.0f to Color.Transparent
                             ),
@@ -752,8 +759,8 @@ fun LyricStageView(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(
-                        top = if (isImmersive) 144.dp else 92.dp,
-                        bottom = if (isImmersive) 268.dp else 192.dp,
+                        top = if (isImmersive) 88.dp else 64.dp,
+                        bottom = if (isImmersive) 310.dp else 220.dp,
                         start = 24.dp,
                         end = 24.dp
                     ),

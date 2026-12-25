@@ -72,7 +72,17 @@ sealed interface AppUpdateState {
 
 class AppUpdateManager(private val context: Context) {
 
+    // Force HTTP/1.1 for release metadata/HTML probes to prevent OkHttp HTTP/2 RST failures
+    // ("Required SETTINGS preface not received") on cellular carrier NAT networks.
+    private val metaClient = OkHttpClient.Builder()
+        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
     private val client = OkHttpClient.Builder()
+        .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -86,6 +96,13 @@ class AppUpdateManager(private val context: Context) {
         currentVersion: String = AppVersionInfo.CURRENT_VERSION
     ): Result<RemoteReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
+            // 1. Primary path: rate-limit-free GitHub Web release + expanded_assets (with gh-proxy.org fallback)
+            val webAttempt = runCatching { fetchLatestViaWeb(currentVersion) }
+            if (webAttempt.isSuccess) {
+                return@runCatching webAttempt.getOrThrow()
+            }
+
+            // 2. Fallback path: REST API (over HTTP/1.1) in case Web layout fails unexpectedly
             val latestReq = Request.Builder()
                 .url(LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
@@ -93,7 +110,7 @@ class AppUpdateManager(private val context: Context) {
                 .build()
             var bodyStr: String? = null
             var lastCode = 0
-            client.newCall(latestReq).execute().use { resp ->
+            metaClient.newCall(latestReq).execute().use { resp ->
                 if (resp.isSuccessful) {
                     bodyStr = resp.body?.string()
                 } else {
@@ -106,7 +123,7 @@ class AppUpdateManager(private val context: Context) {
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "AuralisAndroid/$currentVersion")
                     .build()
-                client.newCall(listReq).execute().use { resp ->
+                metaClient.newCall(listReq).execute().use { resp ->
                     if (resp.isSuccessful) {
                         bodyStr = resp.body?.string()
                     } else {
@@ -117,66 +134,116 @@ class AppUpdateManager(private val context: Context) {
             if (!bodyStr.isNullOrBlank()) {
                 return@runCatching parseReleaseJson(bodyStr.orEmpty())
             }
-            if (lastCode == 403 || lastCode == 429) {
-                return@runCatching fetchLatestViaWebFallback(currentVersion)
+            val webErrMsg = webAttempt.exceptionOrNull()?.message
+            if (!webErrMsg.isNullOrBlank()) {
+                error("获取最新版本失败：$webErrMsg (API HTTP $lastCode)")
             }
             error("GitHub API 请求失败 (HTTP $lastCode)")
         }
     }
 
-    private fun fetchLatestViaWebFallback(currentVersion: String): RemoteReleaseInfo {
-        val webReq = Request.Builder()
-            .url(LATEST_RELEASE_WEB_URL)
-            .header("User-Agent", "AuralisAndroid/$currentVersion")
-            .build()
-        val finalUrl = client.newCall(webReq).execute().use { resp ->
-            if (!resp.isSuccessful) error("GitHub 发布页请求失败 (HTTP ${resp.code})")
-            resp.request.url.toString()
-        }
-        val tagFromUrl = finalUrl.substringAfter("/releases/tag/", "").substringBefore('?').substringBefore('#').trim()
-        if (tagFromUrl.isBlank()) {
-            error("GitHub API 限流且未能从发布页解析最新标签")
-        }
-        val ver = normalizeVersion(tagFromUrl)
-        var title = "Auralis $tagFromUrl"
-        var bodyMarkdown = "GitHub API 当前处于公共速率限制，已通过发布页直连检测到最新版本 $tagFromUrl，可直接选择加速镜像下载。"
-        var publishedAt = ""
-
-        runCatching {
-            val atomReq = Request.Builder()
-                .url(RELEASES_ATOM_URL)
-                .header("User-Agent", "AuralisAndroid/$currentVersion")
-                .build()
-            client.newCall(atomReq).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val xml = resp.body?.string().orEmpty()
-                    val firstEntry = xml.substringAfter("<entry>", "").substringBefore("</entry>", "")
-                    if (firstEntry.isNotBlank()) {
-                        val rawTitle = firstEntry.substringAfter("<title>", "").substringBefore("</title>", "").trim()
-                        if (rawTitle.isNotBlank()) title = decodeBasicHtmlEntities(rawTitle)
-                        val rawUpdated = firstEntry.substringAfter("<updated>", "").substringBefore("</updated>", "").trim()
-                        if (rawUpdated.length >= 10) publishedAt = rawUpdated.take(10)
-                        val rawContent = firstEntry.substringAfter("<content", "").substringAfter(">", "").substringBefore("</content>", "")
-                        val plain = stripAtomHtmlToReadableLines(rawContent)
-                        if (plain.isNotBlank()) bodyMarkdown = plain
+    private fun executeWebTextWithProxyFallback(
+        targetUrl: String,
+        currentVersion: String
+    ): Pair<String, String> {
+        val candidates = listOf(targetUrl, "https://gh-proxy.org/$targetUrl")
+        var lastError: Throwable? = null
+        for (url in candidates) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "AuralisAndroid/$currentVersion")
+                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    .build()
+                metaClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("HTTP ${resp.code}")
                     }
+                    val html = resp.body?.string().orEmpty()
+                    if (html.isBlank()) error("空响应体")
+                    return resp.request.url.toString() to html
+                }
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        throw IllegalStateException(lastError?.message ?: "无法连接更新服务")
+    }
+
+    private fun fetchLatestViaWeb(currentVersion: String): RemoteReleaseInfo {
+        val (finalUrl, html) = executeWebTextWithProxyFallback(LATEST_RELEASE_WEB_URL, currentVersion)
+
+        val tagFromUrl = finalUrl.substringAfter("/releases/tag/", "")
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+        val tagFromHtml = Regex("""/$REPO_OWNER/$REPO_NAME/releases/tag/([^"'\s<>/?#]+)""")
+            .find(html)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val tagName = tagFromUrl.ifBlank { tagFromHtml }
+        if (tagName.isBlank()) {
+            error("未能从发布页解析最新版本号")
+        }
+        val ver = normalizeVersion(tagName)
+
+        val titleFromHtml = Regex("""<h1[^>]*class="[^"]*d-inline[^"]*"[^>]*>(.*?)</h1>""", RegexOption.DOT_MATCHES_ALL)
+            .find(html)?.groupValues?.getOrNull(1)
+            ?.replace(Regex("<[^>]+>"), "")
+            ?.let(::decodeBasicHtmlEntities)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        val publishedAt = Regex("""<relative-time[^>]*datetime="([^"]+)"""")
+            .find(html)?.groupValues?.getOrNull(1)?.take(10).orEmpty()
+        val markdownFromHtml = convertGitHubReleaseHtmlToMarkdown(html)
+
+        var title = titleFromHtml ?: "Auralis $tagName"
+        var bodyMarkdown = markdownFromHtml
+        var finalPublishedAt = publishedAt
+
+        // Fallback to Atom feed only if main page markdown section wasn't present (e.g. proxy strip)
+        if (bodyMarkdown.isBlank()) {
+            runCatching {
+                val (_, atomXml) = executeWebTextWithProxyFallback(RELEASES_ATOM_URL, currentVersion)
+                val firstEntry = atomXml.substringAfter("<entry>", "").substringBefore("</entry>", "")
+                if (firstEntry.isNotBlank()) {
+                    val rawTitle = firstEntry.substringAfter("<title>", "").substringBefore("</title>", "").trim()
+                    if (rawTitle.isNotBlank() && titleFromHtml == null) {
+                        title = decodeBasicHtmlEntities(rawTitle)
+                    }
+                    val rawUpdated = firstEntry.substringAfter("<updated>", "").substringBefore("</updated>", "").trim()
+                    if (rawUpdated.length >= 10 && finalPublishedAt.isBlank()) {
+                        finalPublishedAt = rawUpdated.take(10)
+                    }
+                    val rawContent = firstEntry.substringAfter("<content", "").substringAfter(">", "").substringBefore("</content>", "")
+                    val atomMd = convertHtmlFragmentToMarkdown(decodeBasicHtmlEntities(rawContent))
+                    if (atomMd.isNotBlank()) bodyMarkdown = atomMd
                 }
             }
         }
 
-        val canonicalTag = if (tagFromUrl.startsWith("v", ignoreCase = true)) tagFromUrl else "v$ver"
-        val assetName = "Auralis-$canonicalTag.apk"
-        val assetUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagFromUrl/$assetName"
+        val expandedUrl = "$RELEASES_PAGE_URL/expanded_assets/$tagName"
+        val parsedAsset = runCatching {
+            val (_, expHtml) = executeWebTextWithProxyFallback(expandedUrl, currentVersion)
+            parseExpandedAssetsHtml(expHtml, REPO_OWNER, REPO_NAME)
+        }.getOrNull()
+
+        val canonicalTag = if (tagName.startsWith("v", ignoreCase = true)) tagName else "v$ver"
+        val assetName = parsedAsset?.name ?: "Auralis-$canonicalTag.apk"
+        val assetUrl = parsedAsset?.downloadUrl
+            ?: "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagName/$assetName"
+        val assetSizeBytes = parsedAsset?.sizeBytes ?: 0L
+
         return RemoteReleaseInfo(
-            tagName = tagFromUrl,
+            tagName = tagName,
             versionName = ver,
             title = title,
-            bodyMarkdown = bodyMarkdown,
-            publishedAt = publishedAt,
-            htmlUrl = "$RELEASES_PAGE_URL/tag/$tagFromUrl",
+            bodyMarkdown = bodyMarkdown.ifBlank {
+                "已检测到最新版本 $tagName，可在下方选择加速镜像下载。"
+            },
+            publishedAt = finalPublishedAt,
+            htmlUrl = "$RELEASES_PAGE_URL/tag/$tagName",
             apkAssetName = assetName,
             apkDownloadUrl = assetUrl,
-            apkSizeBytes = 0L
+            apkSizeBytes = assetSizeBytes
         )
     }
 
@@ -339,6 +406,158 @@ class AppUpdateManager(private val context: Context) {
             }
         }
 
+        data class ParsedWebApkAsset(
+            val name: String,
+            val downloadUrl: String,
+            val sizeBytes: Long
+        )
+
+        fun parseExpandedAssetsHtml(
+            rawHtml: String,
+            owner: String = REPO_OWNER,
+            repo: String = REPO_NAME
+        ): ParsedWebApkAsset? {
+            if (rawHtml.isBlank()) return null
+            val apkHrefRegex = Regex("""href="((?:https://github\.com)?/$owner/$repo/releases/download/[^"]+\.apk)"""", RegexOption.IGNORE_CASE)
+            val match = apkHrefRegex.find(rawHtml) ?: return null
+            val rawHref = match.groupValues[1]
+            val downloadUrl = if (rawHref.startsWith("http", ignoreCase = true)) {
+                rawHref
+            } else {
+                "https://github.com$rawHref"
+            }
+            val assetName = downloadUrl.substringAfterLast('/')
+            val trailingChunk = rawHtml.substring(match.range.first, minOf(rawHtml.length, match.range.last + 1200))
+            val sizeMatch = Regex("""([0-9]+(?:\.[0-9]+)?)\s*(Bytes|KB|MB|GB)""", RegexOption.IGNORE_CASE)
+                .find(trailingChunk)
+            val sizeBytes = sizeMatch?.let { m ->
+                val value = m.groupValues[1].toDoubleOrNull() ?: 0.0
+                when (m.groupValues[2].uppercase()) {
+                    "BYTES" -> value.toLong()
+                    "KB" -> (value * 1024.0).toLong()
+                    "MB" -> (value * 1024.0 * 1024.0).toLong()
+                    "GB" -> (value * 1024.0 * 1024.0 * 1024.0).toLong()
+                    else -> 0L
+                }
+            } ?: 0L
+            return ParsedWebApkAsset(
+                name = assetName,
+                downloadUrl = downloadUrl,
+                sizeBytes = sizeBytes
+            )
+        }
+
+        fun convertGitHubReleaseHtmlToMarkdown(fullPageHtml: String): String {
+            val idx = fullPageHtml.indexOf("markdown-body")
+            if (idx < 0) return ""
+            val contentStart = fullPageHtml.indexOf('>', idx)
+            if (contentStart < 0) return ""
+            // Walk nested <div> tags so we slice the exact closing </div> of markdown-body
+            var depth = 1
+            var cursor = contentStart + 1
+            var contentEnd = fullPageHtml.length
+            val divTagRegex = Regex("""<(/?)div\b[^>]*>""", RegexOption.IGNORE_CASE)
+            for (tag in divTagRegex.findAll(fullPageHtml, cursor)) {
+                if (tag.groupValues[1] == "/") {
+                    depth--
+                    if (depth == 0) {
+                        contentEnd = tag.range.first
+                        break
+                    }
+                } else {
+                    depth++
+                }
+            }
+            val fragment = fullPageHtml.substring(contentStart + 1, contentEnd)
+            return convertHtmlFragmentToMarkdown(fragment)
+        }
+
+        fun convertHtmlFragmentToMarkdown(fragment: String): String {
+            if (fragment.isBlank()) return ""
+            val sb = StringBuilder(fragment.length)
+            var i = 0
+            var listDepth = 0
+            val len = fragment.length
+
+            while (i < len) {
+                val ch = fragment[i]
+                if (ch == '<') {
+                    val closeIdx = fragment.indexOf('>', i + 1)
+                    if (closeIdx < 0) {
+                        sb.append(fragment.substring(i))
+                        break
+                    }
+                    val rawTag = fragment.substring(i + 1, closeIdx).trim()
+                    val isClosing = rawTag.startsWith("/")
+                    val isSelfClosing = rawTag.endsWith("/")
+                    val tagName = rawTag.removePrefix("/").substringBefore(' ').substringBefore('/').lowercase()
+
+                    when (tagName) {
+                        "h1" -> sb.append(if (isClosing) "\n\n" else "\n# ")
+                        "h2" -> sb.append(if (isClosing) "\n\n" else "\n## ")
+                        "h3" -> sb.append(if (isClosing) "\n\n" else "\n### ")
+                        "h4" -> sb.append(if (isClosing) "\n\n" else "\n#### ")
+                        "strong", "b" -> sb.append("**")
+                        "em", "i" -> sb.append("*")
+                        "code" -> sb.append("`")
+                        "br" -> sb.append("\n")
+                        "p" -> sb.append(if (isClosing) "\n\n" else "")
+                        "ul", "ol" -> {
+                            if (isClosing) {
+                                listDepth = (listDepth - 1).coerceAtLeast(0)
+                                if (listDepth == 0) sb.append("\n")
+                            } else if (!isSelfClosing) {
+                                listDepth++
+                            }
+                        }
+                        "li" -> {
+                            if (!isClosing) {
+                                val indent = "  ".repeat((listDepth - 1).coerceAtLeast(0))
+                                sb.append("\n").append(indent).append("- ")
+                            }
+                        }
+                        "a" -> {
+                            if (!isClosing) {
+                                val href = Regex("""href=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+                                    .find(rawTag)?.groupValues?.getOrNull(1)
+                                val linkEnd = fragment.indexOf("</a>", closeIdx + 1, ignoreCase = true)
+                                if (href != null && linkEnd > closeIdx) {
+                                    val innerText = fragment.substring(closeIdx + 1, linkEnd)
+                                        .replace(Regex("<[^>]+>"), "")
+                                        .trim()
+                                    val decodedHref = decodeBasicHtmlEntities(href)
+                                    val decodedLabel = decodeBasicHtmlEntities(innerText).ifBlank { decodedHref }
+                                    sb.append("[").append(decodedLabel).append("](").append(decodedHref).append(")")
+                                    i = linkEnd + 4
+                                    continue
+                                }
+                            }
+                        }
+                    }
+                    i = closeIdx + 1
+                } else {
+                    val nextTag = fragment.indexOf('<', i)
+                    val end = if (nextTag < 0) len else nextTag
+                    val rawText = fragment.substring(i, end)
+                    // Collapse source-code newlines inside tags while preserving spaces inside sentences
+                    val normalized = rawText.replace('\r', ' ').replace('\n', ' ')
+                    sb.append(decodeBasicHtmlEntities(normalized))
+                    i = end
+                }
+            }
+
+            return sb.toString()
+                .lines()
+                .map { line ->
+                    line.trimEnd().let { trimmedEnd ->
+                        if (trimmedEnd.startsWith("  ")) trimmedEnd else trimmedEnd.trimStart()
+                    }
+                }
+                .joinToString("\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
+
         private fun decodeBasicHtmlEntities(raw: String): String {
             return raw
                 .replace("&amp;", "&")
@@ -346,20 +565,7 @@ class AppUpdateManager(private val context: Context) {
                 .replace("&gt;", ">")
                 .replace("&quot;", "\"")
                 .replace("&#39;", "'")
-        }
-
-        private fun stripAtomHtmlToReadableLines(rawHtml: String): String {
-            if (rawHtml.isBlank()) return ""
-            val decoded = decodeBasicHtmlEntities(rawHtml)
-            return decoded
-                .replace(Regex("(?i)<li[^>]*>"), "\n- ")
-                .replace(Regex("(?i)<br\\s*/?>"), "\n")
-                .replace(Regex("(?i)</(p|h1|h2|h3|h4|div|li|ul)>"), "\n")
-                .replace(Regex("<[^>]+>"), "")
-                .lines()
-                .map { it.trimEnd() }
-                .filter { it.isNotBlank() }
-                .joinToString("\n")
+                .replace("&nbsp;", " ")
         }
 
         fun parseReleaseJson(rawJson: String): RemoteReleaseInfo {

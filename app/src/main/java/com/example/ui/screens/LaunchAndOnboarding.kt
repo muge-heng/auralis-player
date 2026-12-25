@@ -42,16 +42,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +94,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.AudioTransitionConfig
+import com.example.model.AudioTransitionMode
+import com.example.model.CoverTapAction
+import com.example.model.LyricSettings
+import com.example.model.UiCustomizationConfig
+import com.example.model.UiPreset
 import com.example.ui.components.blockUnderlyingTouches
 import com.example.ui.theme.AuraViolet
 import com.example.ui.theme.ChampagneGold
@@ -353,17 +368,28 @@ private fun DrawScope.drawAuralisMonogram(
 }
 
 /**
- * Editorial 4-page first-launch onboarding experience:
- * - Page 0: Private Hi-Res Studio & Vinyl Acoustic Deck
- * - Page 1: Live Animated Word-by-Word Lyric Stage & Liquid Glass Preview
- * - Page 2: True Dual-Deck A/B Crossfade & Vocal Bridge Console
- * - Page 3: Dedicated 3-Card Permission Hub with inline per-card authorization buttons (never piled at the bottom)
+ * Editorial 4-page interactive first-launch onboarding experience:
+ * - Page 0: Minimal Acoustic Library Introduction
+ * - Page 1: Interactive Interface & AI Mode Preset + Canvas Theme Picker
+ * - Page 2: Listening Transition, System Media Lyrics, General Audio & Cover Tap Preferences
+ * - Page 3: Dedicated 3-Card Permission Hub with inline per-card authorization buttons
  */
 @Composable
 fun AuralisOnboardingScreen(
     audioPermissionGranted: Boolean,
     notificationPermissionGranted: Boolean,
     audioDefaultStatus: AudioDefaultStatus,
+    darkTheme: Boolean = true,
+    uiCustomization: UiCustomizationConfig = UiCustomizationConfig(),
+    audioTransition: AudioTransitionConfig = AudioTransitionConfig(),
+    lyricSettings: LyricSettings = LyricSettings(),
+    enableGeneralAudioMode: Boolean = true,
+    onSetDarkTheme: (Boolean) -> Unit = {},
+    onApplyUiPreset: (UiPreset) -> Unit = {},
+    onUpdateUiCustomization: (UiCustomizationConfig) -> Unit = {},
+    onUpdateAudioTransition: (AudioTransitionConfig) -> Unit = {},
+    onUpdateLyricSettings: (LyricSettings) -> Unit = {},
+    onSetEnableGeneralAudioMode: (Boolean) -> Unit = {},
     onRequestAudioPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onDefaultPlayerFeedback: (String) -> Unit,
@@ -568,9 +594,23 @@ fun AuralisOnboardingScreen(
                         }
                 ) {
                     when (page) {
-                        0 -> OnboardingStudioShowcasePage()
-                        1 -> OnboardingLyricStageShowcasePage()
-                        2 -> OnboardingDualDeckShowcasePage()
+                        0 -> OnboardingWelcomePage()
+                        1 -> OnboardingPresetStylePage(
+                            darkTheme = darkTheme,
+                            uiCustomization = uiCustomization,
+                            onSetDarkTheme = onSetDarkTheme,
+                            onApplyUiPreset = onApplyUiPreset
+                        )
+                        2 -> OnboardingExperiencePrefsPage(
+                            uiCustomization = uiCustomization,
+                            audioTransition = audioTransition,
+                            lyricSettings = lyricSettings,
+                            enableGeneralAudioMode = enableGeneralAudioMode,
+                            onUpdateUiCustomization = onUpdateUiCustomization,
+                            onUpdateAudioTransition = onUpdateAudioTransition,
+                            onUpdateLyricSettings = onUpdateLyricSettings,
+                            onSetEnableGeneralAudioMode = onSetEnableGeneralAudioMode
+                        )
                         else -> OnboardingPermissionsHubPage(
                             audioPermissionGranted = audioPermissionGranted,
                             notificationPermissionGranted = notificationPermissionGranted,
@@ -635,8 +675,8 @@ fun AuralisOnboardingScreen(
                 ) {
                     Text(
                         text = when {
-                            !isLastPage && pagerState.currentPage == 0 -> "探索逐字歌词舞台"
-                            !isLastPage && pagerState.currentPage == 1 -> "了解双路智能过渡"
+                            !isLastPage && pagerState.currentPage == 0 -> "选择界面与 AI 预设"
+                            !isLastPage && pagerState.currentPage == 1 -> "定制聆听偏好"
                             !isLastPage -> "前往权限配置"
                             audioPermissionGranted -> "进入 Auralis"
                             else -> "暂不授权，直接进入"
@@ -660,15 +700,14 @@ fun AuralisOnboardingScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingStudioShowcasePage() {
-    val infinite = rememberInfiniteTransition(label = "ob_studio")
+private fun OnboardingWelcomePage() {
+    val infinite = rememberInfiniteTransition(label = "ob_welcome")
     val phase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
-        label = "ob_studio_phase"
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "ob_welcome_phase"
     )
 
     Column(
@@ -677,39 +716,38 @@ private fun OnboardingStudioShowcasePage() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center
     ) {
-        // Editorial Vinyl + Floating Glass Telemetry Card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(238.dp)
+                .height(216.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(Color(0xFF151622), Color(0xFF0E0F17))
+                        colors = listOf(Color(0xFF161724), Color(0xFF0D0E16))
                     )
                 )
-                .border(0.8.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(28.dp))
-                .padding(18.dp)
+                .border(0.8.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(28.dp))
+                .padding(20.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val discCenter = Offset(size.width * 0.72f, size.height * 0.48f)
-                val maxR = size.minDimension * 0.56f
+                val discCenter = Offset(size.width * 0.74f, size.height * 0.5f)
+                val maxR = size.minDimension * 0.58f
 
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(RubyAccent.copy(alpha = 0.34f), Color.Transparent),
+                        colors = listOf(RubyAccent.copy(alpha = 0.30f), Color.Transparent),
                         center = discCenter,
-                        radius = maxR * 1.15f
+                        radius = maxR * 1.18f
                     ),
-                    radius = maxR * 1.15f,
+                    radius = maxR * 1.18f,
                     center = discCenter
                 )
-                listOf(0.96f, 0.80f, 0.65f, 0.50f, 0.36f).forEachIndexed { i, f ->
+                listOf(0.95f, 0.76f, 0.56f, 0.38f).forEachIndexed { i, f ->
                     drawCircle(
                         color = Color.White.copy(alpha = 0.06f + i * 0.025f),
                         radius = maxR * f,
                         center = discCenter,
-                        style = Stroke(width = 1.5f)
+                        style = Stroke(width = 1.4f)
                     )
                 }
                 val sweepAngle = (phase * 180f / PI.toFloat()) % 360f
@@ -719,55 +757,27 @@ private fun OnboardingStudioShowcasePage() {
                         center = discCenter
                     ),
                     startAngle = sweepAngle,
-                    sweepAngle = 110f,
+                    sweepAngle = 115f,
                     useCenter = false,
-                    topLeft = Offset(discCenter.x - maxR * 0.82f, discCenter.y - maxR * 0.82f),
-                    size = Size(maxR * 1.64f, maxR * 1.64f),
-                    style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+                    topLeft = Offset(discCenter.x - maxR * 0.80f, discCenter.y - maxR * 0.80f),
+                    size = Size(maxR * 1.60f, maxR * 1.60f),
+                    style = Stroke(width = 3f, cap = StrokeCap.Round)
                 )
                 drawCircle(
                     brush = Brush.linearGradient(listOf(RubyGlow, RubyAccent)),
-                    radius = maxR * 0.27f,
+                    radius = maxR * 0.25f,
                     center = discCenter
                 )
                 drawCircle(
                     color = ObsidianVoid,
-                    radius = maxR * 0.075f,
+                    radius = maxR * 0.07f,
                     center = discCenter
                 )
-
-                // Live 10-band studio spectrum along bottom-left
-                val barCount = 10
-                val startX = size.width * 0.04f
-                val baseY = size.height * 0.88f
-                val spacing = size.width * 0.044f
-                for (i in 0 until barCount) {
-                    val hNorm = 0.25f + 0.75f * (0.5f + 0.5f * sin(phase * 1.7f + i * 0.65f))
-                    val bh = size.height * 0.24f * hNorm
-                    val bx = startX + i * spacing
-                    drawLine(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(ChampagneGold, RubyAccent),
-                            startY = baseY - bh,
-                            endY = baseY
-                        ),
-                        start = Offset(bx, baseY),
-                        end = Offset(bx, baseY - bh),
-                        strokeWidth = 6.5f,
-                        cap = StrokeCap.Round
-                    )
-                }
             }
 
-            // Floating Frosted Acoustic Spec Pill (top-left asymmetric anchor)
             Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1B1C2A).copy(alpha = 0.86f))
-                    .border(0.7.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.align(Alignment.BottomStart),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -777,25 +787,25 @@ private fun OnboardingStudioShowcasePage() {
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = null,
                         tint = ChampagneGold,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "HI-RES MASTER",
+                        text = "AURALIS ACOUSTICS",
                         color = ChampagneGold,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 1.2.sp
                     )
                 }
                 Text(
-                    text = "FLAC · 24-bit / 192kHz",
-                    color = Color(0xFFF2F2F8),
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "FLAC · WAV · 24-bit / 192kHz",
+                    color = Color(0xFFF3F3F8),
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "10 段硬件级均衡器 · 动态声场",
+                    text = "离线优先 · 真双路无损播放引擎",
                     color = Color(0xFF9C9CB2),
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -805,7 +815,7 @@ private fun OnboardingStudioShowcasePage() {
         Spacer(modifier = Modifier.height(24.dp))
 
         Text(
-            text = "PRIVATE ACOUSTIC LIBRARY",
+            text = "PRIVATE HI-RES STUDIO",
             color = ChampagneGold,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
@@ -825,41 +835,92 @@ private fun OnboardingStudioShowcasePage() {
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "从 FLAC、WAV 到 Hi-Res 母带，原生解析高规格音频、内嵌封面与元数据。搭配独立普通音频区与智能排序，让音乐珍藏始终井然有序。",
+            text = "接下来只需一分钟：挑选你偏好的界面纯净度（含 AI 入口开关）、主题风格与播放细节，随时随地开箱即享。",
             color = Color(0xFFA4A4B8),
             style = MaterialTheme.typography.bodyMedium,
             lineHeight = 22.sp
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OnboardingSpecPill("无损 / Hi-Res 分级", ChampagneGold)
-            OnboardingSpecPill("10 段硬件 EQ", RubyGlow)
-            OnboardingSpecPill("普通音频隔离区", EmeraldLossless)
-            OnboardingSpecPill("动态智能排序", Color(0xFFA78BFA))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OnboardingHighlightRow(
+                icon = Icons.Rounded.GraphicEq,
+                accent = ChampagneGold,
+                title = "真双路过渡与 10 段母带均衡器",
+                subtitle = "支持交叉淡化、人声接唱与低延迟 Hi-Res DSP 调音"
+            )
+            OnboardingHighlightRow(
+                icon = Icons.Rounded.Lyrics,
+                accent = Color(0xFF93B4FF),
+                title = "多源逐字歌词舞台与全栈字体",
+                subtitle = "支持 4 源云端搜索、无损标签刻录、流体云实时歌词"
+            )
+            OnboardingHighlightRow(
+                icon = Icons.Rounded.Tune,
+                accent = EmeraldLossless,
+                title = "高度自由定制，一切皆可显隐",
+                subtitle = "后续均可在「声学工坊」随时调整并支持导出备份"
+            )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingLyricStageShowcasePage() {
-    val infinite = rememberInfiniteTransition(label = "ob_lyrics")
-    val sweep by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "ob_lyric_sweep"
-    )
-    val breath by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
-        label = "ob_dot_breath"
+private fun OnboardingHighlightRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF141520))
+            .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                color = Color(0xFFF3F3F8),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = Color(0xFF9A9CB0),
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+}
+
+@Composable
+private fun OnboardingPresetStylePage(
+    darkTheme: Boolean,
+    uiCustomization: UiCustomizationConfig,
+    onSetDarkTheme: (Boolean) -> Unit,
+    onApplyUiPreset: (UiPreset) -> Unit
+) {
+    val activePreset = remember(uiCustomization) { uiCustomization.matchingPreset() }
+    val selectablePresets = listOf(
+        UiPreset.FLAGSHIP,
+        UiPreset.NO_AI,
+        UiPreset.HIFI,
+        UiPreset.MINIMAL
     )
 
     Column(
@@ -868,322 +929,418 @@ private fun OnboardingLyricStageShowcasePage() {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center
     ) {
-        // Miniature Live Liquid-Glass Lyric Stage Preview
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(238.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF121A36), Color(0xFF17132B), Color(0xFF0E101A))
-                    )
-                )
-                .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(28.dp))
-                .padding(20.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Dimmed previous line (depth blur vibe)
-                Text(
-                    text = "把星子放入眸",
-                    color = Color.White.copy(alpha = 0.24f),
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // Live 3-dot breathing interlude indicator
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(3) { idx ->
-                        val local = (sweep * 3f - idx).coerceIn(0f, 1f)
-                        val locked = local >= 0.99f
-                        val scale = if (locked) 1f else 0.78f + 0.22f * (0.5f + 0.5f * sin(breath + idx * 0.9f))
-                        val alpha = 0.28f + 0.72f * local
-                        Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    this.alpha = alpha
-                                }
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-                }
-
-                // Active word-by-word sweeping lyric line
-                val activeText = "在无损声场中自由呼吸"
-                val litChars = (activeText.length * sweep).toInt().coerceIn(1, activeText.length)
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(color = Color.White)) {
-                            append(activeText.substring(0, litChars))
-                        }
-                        withStyle(SpanStyle(color = Color.White.copy(alpha = 0.34f))) {
-                            append(activeText.substring(litChars))
-                        }
-                    },
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                // Dimmed upcoming line + Liquid Glass badge
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "每一帧光影皆随乐而动",
-                        color = Color.White.copy(alpha = 0.30f),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(0.6.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "Liquid Glass",
-                            color = Color(0xFFD6E0FF),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
         Text(
-            text = "WORD-BY-WORD STAGE",
+            text = "INTERFACE & AI MODE",
             color = Color(0xFF93B4FF),
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = buildAnnotatedString {
-                append("液态玻璃美学与\n")
-                withStyle(SpanStyle(color = Color(0xFF93B4FF))) { append("逐字歌词沉浸舞台") }
+                append("选择界面预设与\n")
+                withStyle(SpanStyle(color = Color(0xFF93B4FF))) { append("AI 功能开关") }
             },
             color = Color(0xFFF5F5F7),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            lineHeight = 36.sp
+            lineHeight = 32.sp
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "支持多源在线聚合与本地 .qrc/.yrc/.krc/.lrc/.ttml 逐字歌词，配备弹性波浪切行、前尾奏呼吸点、沉浸全屏及可跟手滑选的 Liquid Glass 悬浮底栏。",
+            text = "喜欢纯音乐播控或想要 DeepSeek 智能乐评策展？现在一键定好基调。",
             color = Color(0xFFA4A4B8),
-            style = MaterialTheme.typography.bodyMedium,
-            lineHeight = 22.sp
+            style = MaterialTheme.typography.bodySmall
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            selectablePresets.forEach { preset ->
+                val selected = activePreset == preset
+                val hasAi = preset == UiPreset.FLAGSHIP
+                val accent = when (preset) {
+                    UiPreset.FLAGSHIP -> RubyAccent
+                    UiPreset.NO_AI -> EmeraldLossless
+                    UiPreset.HIFI -> ChampagneGold
+                    UiPreset.MINIMAL -> Color(0xFF93B4FF)
+                    UiPreset.CUSTOM -> RubyAccent
+                }
+                val border by animateColorAsState(
+                    targetValue = if (selected) accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.09f),
+                    animationSpec = tween(220),
+                    label = "ob_preset_border_${preset.name}"
+                )
+                val bg by animateColorAsState(
+                    targetValue = if (selected) Color(0xFF1A1B2A) else Color(0xFF12131D),
+                    animationSpec = tween(220),
+                    label = "ob_preset_bg_${preset.name}"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(bg)
+                        .border(if (selected) 1.2.dp else 0.7.dp, border, RoundedCornerShape(18.dp))
+                        .clickable { onApplyUiPreset(preset) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("onboarding_preset_${preset.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (hasAi) Icons.Rounded.AutoAwesome else Icons.Rounded.Album,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = preset.label,
+                                color = Color(0xFFF5F5F7),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(accent.copy(alpha = 0.15f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = if (hasAi) "含 AI 对话" else "纯本地 · 无 AI",
+                                    color = accent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Text(
+                            text = preset.subtitle,
+                            color = Color(0xFF9EA0B4),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) accent else Color.White.copy(alpha = 0.08f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = Color(0xFF0A0B10),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "主题画布",
+            color = Color(0xFF9EA0B4),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OnboardingSpecPill("逐字扫光与弹性波浪", Color(0xFF93B4FF))
-            OnboardingSpecPill("间奏动态呼吸点", ChampagneGold)
-            OnboardingSpecPill("底栏跟手滑选", RubyGlow)
-            OnboardingSpecPill("歌词刻录导出", EmeraldLossless)
+            listOf(
+                Triple(true, "曜石深色", Icons.Rounded.DarkMode),
+                Triple(false, "云白浅色", Icons.Rounded.LightMode)
+            ).forEach { (isDarkChoice, title, icon) ->
+                val selected = darkTheme == isDarkChoice
+                val accent = if (isDarkChoice) ChampagneGold else Color(0xFF93B4FF)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) Color(0xFF1A1B2A) else Color(0xFF12131D))
+                        .border(
+                            if (selected) 1.1.dp else 0.7.dp,
+                            if (selected) accent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.09f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSetDarkTheme(isDarkChoice) }
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = title,
+                        color = if (selected) Color.White else Color(0xFFA4A4B8),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OnboardingDualDeckShowcasePage() {
-    val infinite = rememberInfiniteTransition(label = "ob_dualdeck")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
-        label = "ob_deck_phase"
-    )
-
+private fun OnboardingExperiencePrefsPage(
+    uiCustomization: UiCustomizationConfig,
+    audioTransition: AudioTransitionConfig,
+    lyricSettings: LyricSettings,
+    enableGeneralAudioMode: Boolean,
+    onUpdateUiCustomization: (UiCustomizationConfig) -> Unit,
+    onUpdateAudioTransition: (AudioTransitionConfig) -> Unit,
+    onUpdateLyricSettings: (LyricSettings) -> Unit,
+    onSetEnableGeneralAudioMode: (Boolean) -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center
     ) {
-        // Dual-Deck A/B Crossfade & Vocal Bridge Console
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(238.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF1A1420), Color(0xFF10111A))
-                    )
-                )
-                .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(28.dp))
-                .padding(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DeckBadgeChip("DECK A · 渐弱收尾", RubyGlow)
-                    DeckBadgeChip("DECK B · 预解码接管", ChampagneGold)
-                }
-
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(124.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val midY = h * 0.5f
-
-                    // Subtle center bridge guide line
-                    drawLine(
-                        color = Color.White.copy(alpha = 0.12f),
-                        start = Offset(w * 0.5f, h * 0.08f),
-                        end = Offset(w * 0.5f, h * 0.92f),
-                        strokeWidth = 1.5f
-                    )
-
-                    val steps = 60
-                    val pathA = Path()
-                    val pathB = Path()
-                    for (i in 0..steps) {
-                        val t = i / steps.toFloat()
-                        val x = t * w
-                        val envA = cos(t * PI * 0.5).toFloat().coerceIn(0f, 1f)
-                        val envB = sin(t * PI * 0.5).toFloat().coerceIn(0f, 1f)
-                        val yA = midY + sin(t * 12f - phase) * h * 0.34f * envA
-                        val yB = midY + cos(t * 12f - phase) * h * 0.34f * envB
-                        if (i == 0) {
-                            pathA.moveTo(x, yA)
-                            pathB.moveTo(x, yB)
-                        } else {
-                            pathA.lineTo(x, yA)
-                            pathB.lineTo(x, yB)
-                        }
-                    }
-                    drawPath(
-                        path = pathA,
-                        brush = Brush.horizontalGradient(listOf(RubyAccent, RubyGlow.copy(alpha = 0.08f))),
-                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-                    )
-                    drawPath(
-                        path = pathB,
-                        brush = Brush.horizontalGradient(listOf(ChampagneGold.copy(alpha = 0.08f), ChampagneGold)),
-                        style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-                    )
-
-                    // Equal-power intersection glowing node
-                    val nodePulse = 0.85f + 0.22f * sin(phase * 1.4f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.85f), RubyGlow.copy(alpha = 0.25f), Color.Transparent),
-                            center = Offset(w * 0.5f, midY),
-                            radius = 24f * nodePulse
-                        ),
-                        radius = 24f * nodePulse,
-                        center = Offset(w * 0.5f, midY)
-                    )
-                    drawCircle(
-                        color = Color.White,
-                        radius = 5.5f,
-                        center = Offset(w * 0.5f, midY)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "人声接唱 · 跳过尾奏与下首前奏",
-                        color = Color(0xFFE6E6F2),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "0ms 顿挫",
-                        color = EmeraldLossless,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
         Text(
-            text = "DUAL-DECK ENGINE & STUDIO AI",
-            color = RubyGlow,
+            text = "TAILORED ACOUSTICS",
+            color = ChampagneGold,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = buildAnnotatedString {
-                append("真双路热切换过渡\n")
-                withStyle(SpanStyle(color = ChampagneGold)) { append("与懂音乐的 AI 伴侣") }
+                append("按习惯调校你的\n")
+                withStyle(SpanStyle(color = ChampagneGold)) { append("核心聆听细节") }
             },
             color = Color(0xFFF5F5F7),
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            lineHeight = 36.sp
+            lineHeight = 32.sp
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "内置 Deck A/B 双路引擎，提前预解码下首曲目实现零卡顿等功率叠化与「人声接唱」；随时唤起 AI 乐评与调音建议，或在应用内自由编辑曲目信息与封面。",
+            text = "切歌衔接到通知栏歌词，先配好常用习惯；之后均可在设置页自由修改。",
             color = Color(0xFFA4A4B8),
-            style = MaterialTheme.typography.bodyMedium,
-            lineHeight = 22.sp
+            style = MaterialTheme.typography.bodySmall
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OnboardingSpecPill("等功率交叉淡化", RubyGlow)
-            OnboardingSpecPill("人声接唱模式", ChampagneGold)
-            OnboardingSpecPill("曲目信息与封面编辑", EmeraldLossless)
-            OnboardingSpecPill("AI 乐评建单", Color(0xFFA78BFA))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 1. Transition Mode
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF141520))
+                    .border(0.7.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "自动切歌过渡模式",
+                    color = Color(0xFFF5F5F7),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf(
+                        AudioTransitionMode.CROSSFADE to "交叉淡化",
+                        AudioTransitionMode.LYRIC_BRIDGE to "人声接唱",
+                        AudioTransitionMode.GAPLESS to "无缝直连"
+                    ).forEach { (mode, label) ->
+                        val selected = audioTransition.mode == mode
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (selected) RubyAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
+                                .border(
+                                    width = if (selected) 1.dp else 0.6.dp,
+                                    color = if (selected) RubyAccent else Color.White.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(11.dp)
+                                )
+                                .clickable { onUpdateAudioTransition(audioTransition.copy(mode = mode)) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else Color(0xFFA8AABF),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. System Media / Fluid Cloud Lyrics toggle
+            OnboardingPrefToggleCard(
+                icon = Icons.Rounded.Lyrics,
+                accent = Color(0xFF93B4FF),
+                title = "通知栏 / 流体云实时歌词",
+                subtitle = "播放静置 3 秒后，媒体控制歌名行同步显示当前歌词",
+                checked = lyricSettings.enableSystemMediaLyrics,
+                onCheckedChange = {
+                    onUpdateLyricSettings(lyricSettings.copy(enableSystemMediaLyrics = it))
+                },
+                testTag = "onboarding_toggle_system_lyrics"
+            )
+
+            // 3. General Audio isolation toggle
+            OnboardingPrefToggleCard(
+                icon = Icons.Rounded.RecordVoiceOver,
+                accent = EmeraldLossless,
+                title = "普通音频学习分区",
+                subtitle = "自动将网课录音、外语听力与无损音乐曲库物理隔离",
+                checked = enableGeneralAudioMode,
+                onCheckedChange = onSetEnableGeneralAudioMode,
+                testTag = "onboarding_toggle_general_audio"
+            )
+
+            // 4. Album Cover Tap Action
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF141520))
+                    .border(0.7.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "轻触专辑封面交互",
+                    color = Color(0xFFF5F5F7),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf(
+                        CoverTapAction.FLIP_INFO to "声学铭牌",
+                        CoverTapAction.OPEN_LYRICS to "歌词舞台",
+                        CoverTapAction.TOGGLE_PLAY_PAUSE to "播放暂停"
+                    ).forEach { (action, label) ->
+                        val selected = uiCustomization.coverTapAction == action
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (selected) ChampagneGold.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.05f))
+                                .border(
+                                    width = if (selected) 1.dp else 0.6.dp,
+                                    color = if (selected) ChampagneGold else Color.White.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(11.dp)
+                                )
+                                .clickable {
+                                    onUpdateUiCustomization(uiCustomization.copy(coverTapAction = action))
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) ChampagneGold else Color(0xFFA8AABF),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun OnboardingPrefToggleCard(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF141520))
+            .border(0.7.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = Color(0xFFF5F5F7),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = Color(0xFF9EA0B4),
+                style = MaterialTheme.typography.labelSmall,
+                lineHeight = 15.sp
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accent
+            ),
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
 

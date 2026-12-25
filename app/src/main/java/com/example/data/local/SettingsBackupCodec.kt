@@ -104,7 +104,7 @@ private data class FontConfigBackupDto(
     val lyricFollowsAppFont: Boolean = true,
     val lyricFont: FontSelectionBackupDto = FontSelectionBackupDto(),
     val offlineFallbackFont: FontSelectionBackupDto = FontSelectionBackupDto(),
-    val downloadChannel: String = FontDownloadChannel.JSDELIVR.name
+    val downloadChannel: String = FontDownloadChannel.GH_PROXY_ORG.name
 )
 
 private data class UiCustomizationBackupDto(

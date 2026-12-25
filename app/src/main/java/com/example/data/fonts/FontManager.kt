@@ -43,10 +43,11 @@ data class DownloadableFontSpec(
     val rawBranchPath: String   // e.g. "lxgw/LxgwWenKai-Lite/main/fonts/TTF/LXGWWenKaiLite-Regular.ttf"
 ) {
     fun resolveUrl(channel: FontDownloadChannel): String = when (channel) {
+        FontDownloadChannel.GH_PROXY_ORG -> "https://gh-proxy.org/https://raw.githubusercontent.com/$rawBranchPath"
+        FontDownloadChannel.GH_PROXY_CDN -> "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/$rawBranchPath"
+        FontDownloadChannel.GH_PROXY_HK -> "https://hk.gh-proxy.com/https://raw.githubusercontent.com/$rawBranchPath"
         FontDownloadChannel.FASTLY -> "https://fastly.jsdelivr.net/gh/$githubRepoPath"
         FontDownloadChannel.GITHUB_RAW -> "https://raw.githubusercontent.com/$rawBranchPath"
-        FontDownloadChannel.JSDELIVR -> "https://cdn.jsdelivr.net/gh/$githubRepoPath"
-        FontDownloadChannel.GCORE -> "https://gcore.jsdelivr.net/gh/$githubRepoPath"
     }
 
     fun toSelection(): FontSelection = FontSelection(

@@ -1411,6 +1411,17 @@ private fun AuralisRootApp(viewModel: AuralisViewModel) {
                 audioPermissionGranted = onboardingAudioGranted,
                 notificationPermissionGranted = onboardingNotificationGranted,
                 audioDefaultStatus = onboardingAudioDefaultStatus,
+                darkTheme = darkTheme,
+                uiCustomization = uiCustomization,
+                audioTransition = audioTransition,
+                lyricSettings = lyricSettings,
+                enableGeneralAudioMode = enableGeneralAudioMode,
+                onSetDarkTheme = viewModel::setDarkTheme,
+                onApplyUiPreset = viewModel::applyUiPreset,
+                onUpdateUiCustomization = viewModel::updateUiCustomization,
+                onUpdateAudioTransition = viewModel::updateAudioTransition,
+                onUpdateLyricSettings = viewModel::updateLyricSettings,
+                onSetEnableGeneralAudioMode = viewModel::setEnableGeneralAudioMode,
                 onRequestAudioPermission = {
                     viewModel.haptics.tickLight()
                     if (!onboardingAudioGranted) {
